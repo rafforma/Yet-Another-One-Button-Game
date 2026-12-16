@@ -277,8 +277,8 @@ seed:	.byte $5a
 	character apart. A star under a bullet comes back when it leaves;
 	every frame one row is checked too (stars_repair).
 */
-.var STAR_DOT = %00011000
 stars_init: {
+	jsr pf_colour_init              // stars take the colour of the cell
 	ldx #24
 !:
 	lda #$ff                        // about 3 rows out of 5 have a star
@@ -317,8 +317,8 @@ next:
 	sta CHARSET+CH_STAR*8,y
 	dey
 	bpl !-
-	lda #STAR_DOT
 	.for (var k=0;k<4;k++) {
+		lda st_glyph+k
 		sta CHARSET+(CH_STAR+k)*8
 	}
 	ldx #24                         // all on screen now
@@ -355,7 +355,7 @@ glyph:
 	sta st_dot,x
 	ora st_base,x
 	tay
-	lda #STAR_DOT
+	lda st_glyph,x
 	sta CHARSET+CH_STAR*8,y
 next:
 	dex
@@ -385,23 +385,21 @@ out:
 }
 
 // star of row X at (zp_scr / zp_col),Y
+// (multicolour: no colour of its own, the cell's colour RAM stays as the
+// move of the playfield wants it)
 star_put: {
 	lda star_kind,x
 	ora #CH_STAR
 	sta (zp_scr),y
-	lda star_kind,x
-	cmp #2
-	lda tm+1                        // fast stars white, slow ones purple
-	bcs !+                          // (colours 0-7 only: 8-15 are multicolour)
-	lda tm+4
-!:
-	sta (zp_col),y
 	rts
 }
 st_t:	.byte 0
 st_rep:	.byte 0
 st_dot:	.fill 4, 0                     // row of the dot of each glyph
 st_ofs:	.byte 0, 4, 0, 4               // the two of a pair half a char apart
+// multicolour dots: slow stars in $d023, fast ones in the cell's colour
+// (white where it is empty)
+st_glyph:	.byte %00001000, %00001000, %00001100, %00001100
 st_base:	.byte 0, 8, 16, 24             // glyph * 8
 star_at:	.fill 25, $ff
 star_kind:	.fill 25, 0

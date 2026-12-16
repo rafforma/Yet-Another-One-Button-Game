@@ -102,7 +102,7 @@ st_chars:       // 16 codes per super tile, row by row
 st_ptr_lo:	.byte <(st_chars+0),<(st_chars+16),<(st_chars+32),<(st_chars+48),<(st_chars+64),<(st_chars+80),<(st_chars+96),<(st_chars+112),<(st_chars+128)
 st_ptr_hi:	.byte >(st_chars+0),>(st_chars+16),>(st_chars+32),>(st_chars+48),>(st_chars+64),>(st_chars+80),>(st_chars+96),>(st_chars+112),>(st_chars+128)
 st_colour:      // tm index
-	.byte 0,1,1,5,5,1,1,1,1
+	.byte 1,1,1,5,5,1,1,1,1
 section_tower:   // top to bottom
 	.byte 0,5,6,0
 	.byte 3,1,2,0

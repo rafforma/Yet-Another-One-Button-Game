@@ -117,7 +117,7 @@ def mirror(im):
 # super tiles: (name, drawing, colour = tm index 0-7)
 LATTICE, PLATE = 1, 5                   # accents: white lights, green plates
 SUPER = [
-    ("empty", empty, 0),
+    ("empty", empty, 1),                    # colour: the fast stars (white)
     ("lattice_l", lattice_l, LATTICE),
     ("lattice_r", lattice_r, LATTICE),
     ("plate_l", plate_l, PLATE),

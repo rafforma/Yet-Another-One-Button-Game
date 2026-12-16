@@ -60,6 +60,47 @@ scroll_reset_play: {
 }
 d011_base:	.byte $18                   // DEN, and RSEL (25 rows) or not
 
+// colour of every row for each group of 4 columns (a super tile wide):
+// the move writes colour RAM only where it changes (scroll_move.asm)
+rc:	.fill 25*4, 0
+
+// A = colour RAM of the empty super tile (multicolour)
+empty_colour: {
+	ldy st_colour
+	lda tm,y
+	ora #8
+	rts
+}
+// the playfield's colour RAM: all empty, and rc to match
+pf_colour_init: {
+	jsr empty_colour
+	ldx #25*4-1
+!:
+	sta rc,x
+	dex
+	bpl !-
+	sta pc_v
+	ldx #24
+row:
+	lda scr_lo,x
+	sta zp_col
+	lda scr_hi,x
+	clc
+	adc #COL_DELTA
+	sta zp_col+1
+	ldy #COL_LEFT
+	lda pc_v
+!:
+	sta (zp_col),y
+	iny
+	cpy #COL_RIGHT+1
+	bne !-
+	dex
+	bpl row
+	rts
+}
+pc_v:	.byte 0
+
 // copy the tile characters into the charset
 tiles_init: {
 	ldx #0
@@ -186,6 +227,12 @@ out:
 next_row: {
 	lda sc_rows
 	bne map
+	jsr empty_colour
+	ldx #15
+!:
+	sta nr_col,x
+	dex
+	bpl !-
 	ldx #15
 	lda #32
 !:
@@ -289,18 +336,13 @@ now:
 	bcs out
 	jsr rand8
 	and #15
-	tay
-	lda nr_chr,y
-	cmp #32
-	bne out
-	tya
 	clc
 	adc #COL_LEFT
 	sta star_at+SCR_TOP
 	jsr rand8
 	and #3
 	sta star_kind+SCR_TOP
-	ldx #SCR_TOP
+	ldx #SCR_TOP                    // (only if its cell is empty)
 	stx st_rep
 	jmp stars_repair
 out:

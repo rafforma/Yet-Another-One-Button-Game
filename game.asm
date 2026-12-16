@@ -626,12 +626,7 @@ game_reset: {
 	sta sprite_pos_y_lo,y
 	jsr hud_spawn
 	
-	lda #<level_1
-	sta $02
-	lda #>level_1
-	sta $03
-	jsr draw_room
-	jsr draw_walls
+	jsr draw_walls                  // (the playfield: cleared, stars_init)
 	jsr draw_power
 	jmp wait_release
 }
@@ -2121,31 +2116,6 @@ top5_txt:
 	.word $ffff
 
 
-level_1:
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"	
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
-	.text "X                X"
 
 gameover_r:
 	.text "X                X"
