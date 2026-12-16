@@ -7,7 +7,7 @@
 	FINE: yfine = $d011 bits 0-2 (3 = at rest). The main loop sets d011v;
 	IRQ1 latches it into d011f at the top of the frame and every raster IRQ
 	writes d011f, so the scroll never changes in the middle of a frame.
-	COARSE: when yfine goes 7 -> 0 the playfield (rows 2-24, columns of the
+	COARSE: when yfine goes 7 -> 0 the playfield (rows 0-24, columns of the
 	playfield, screen and colour RAM) moves one row down in the lower
 	border (scroll_sync, unrolled code at $b000 / $c000) and the new top
 	row comes from a buffer filled before (nr_chr / nr_col). The bullets are
@@ -39,16 +39,26 @@ sc_coarse:	.byte 0                    // a move waits for the lower border
 nr_chr:	.fill 16, 32                   // the next top row
 nr_col:	.fill 16, 0
 
+// title: 25 rows. Playing: 24 rows (scroll_reset_play), so that the
+// border hides the ragged edges of the scrolling playfield (the top and
+// bottom 4 pixel lines, where rows come and go)
 scroll_reset: {
+	lda #$18
+	.byte $2c                       // bit abs: skip the next lda #
+}
+scroll_reset_play: {
+	lda #$10
+	sta d011_base
 	lda #0
 	sta sc_on
 	sta sc_coarse
 	lda #3
 	sta yfine
-	lda #$1b
+	ora d011_base
 	sta d011v
 	rts
 }
+d011_base:	.byte $18                   // DEN, and RSEL (25 rows) or not
 
 // copy the tile characters into the charset
 tiles_init: {
@@ -159,9 +169,10 @@ scroll_update: {
 	inc sc_coarse
 	rts
 fine:
-	ora #$18
+	ora d011_base
 	sta d011v
-	cmp #$18+3                      // at rest again, all out: stop
+	lda yfine
+	cmp #3                          // at rest again, all out: stop
 	bne out
 	lda sc_rows
 	ora sc_tail
@@ -253,7 +264,7 @@ wait:
 	cmp #250
 	bcc wait
 now:
-	lda #$18                        // fine scroll 0, at once and for the
+	lda d011_base                   // fine scroll 0, at once and for the
 	sta d011v                       // frames to come
 	sta d011f
 	sta $d011

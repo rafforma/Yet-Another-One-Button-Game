@@ -557,7 +557,7 @@ t_hold:	.byte 0
 	NEW GAME
 */
 game_reset: {
-	jsr scroll_reset
+	jsr scroll_reset_play              // 24 rows while playing
 	lda #0
 	sta $d015
 	lda #START_POWER
