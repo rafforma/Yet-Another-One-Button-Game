@@ -435,6 +435,9 @@ kind_damage:	.byte 1, 1, 2
 // A = x in sprite coordinates, fb_kind = kind. Keeps X.
 // Shots that would start inside a wall are not fired.
 fire_bullet: {
+	.if (cmdLineVars.containsKey("nofire")) {  // test flag :nofire=1
+		rts
+	}
 	stx fb_save
 	ldx #NB-1
 !:

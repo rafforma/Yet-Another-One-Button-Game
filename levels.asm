@@ -24,7 +24,11 @@
 }
 
 .macro ev(L, t, model, x) {
-	.eval L.add(t*65536 + model*256 + x)
+	evy(L, t, model, x, 50)
+}
+// y: the spawn byte (50, or $80+ for a horde: see h_snake)
+.macro evy(L, t, model, x, y) {
+	.eval L.add(t*16777216 + model*65536 + x*256 + y)
 }
 // n enemies in the same place, one every dt frames
 .macro w_line(L, t, model, n, dt, x) {
@@ -73,6 +77,24 @@
 }
 
 
+/*
+	HORDES, as in the old coin-ops: every enemy follows a wave pattern
+	(WAVE_* in models.asm) around the centre lane k (amplitude up to 52
+	pixels: lane 6 or 7 for the wide ones).
+	h_snake: n enemies on the same path, one every dt frames.
+	h_row:   one enemy per lane at the same moment, the phase 45 degrees
+	         further every dph steps (a row that ripples).
+*/
+.function hordeY(pat, ph) {
+	.return $80 + mod(ph,8)*16 + pat
+}
+.macro h_snake(L, t, model, pat, n, dt, k, pol) {
+	.for (var i=0;i<n;i++) evy(L, t+i*dt, model, lane(k)+pol, hordeY(pat, 0))
+}
+.macro h_row(L, t, model, pat, lanes, dph, pol) {
+	.for (var i=0;i<lanes.size();i++) evy(L, t, model, lane(lanes.get(i))+pol, hordeY(pat, i*dph))
+}
+
 // map section n (tools/make_tiles.py) scrolls into view
 .macro p_section(L, t, n) {
 	ev(L, t, MODEL_SECTION0+n, 0)
@@ -89,7 +111,7 @@
 	.eval L.sort()
 	.for (var i=0;i<L.size();i++) {
 		.var v = L.get(i)
-		spawnAt(floor(v/65536), mod(floor(v/256),256), mod(v,256), 50)
+		spawnAt(floor(v/16777216), mod(floor(v/65536),256), mod(floor(v/256),256), mod(v,256))
 	}
 	.word $ffff
 }
@@ -100,28 +122,39 @@
 	The game is endless: level n uses pattern (n-1) mod 6 and the
 	difficulty table in models.asm. A boss every 3rd level.
 
-	LEVEL 1 - light swoopers, then dark ones: learn to switch
+	LEVEL 1 - hordes: snakes, a rippling row, loops; learn to switch
 */
 level_1_data: {
 	.var L = List()
-	.if (shortlevel) {
+	.if (cmdLineVars.containsKey("horde")) {   // test flag :horde=N: one wave pattern
+		.var hp = cmdLineVars.get("horde").asNumber()
+		.var hk = (hp == WAVE_WIDE || hp == WAVE_DIVE) ? 6.5 : 5
+		.if (hp == WAVE_RIPPLE) {
+			h_row(L, 50, MODEL_BAT, hp, List().add(2,5,8,11), 1, LIGHT)
+		} else {
+			h_snake(L, 50, MODEL_BAT, hp, 7, 14, hk, LIGHT)
+		}
+	} else .if (shortlevel) {
 		p_section(L, 30, SECTION_TOWER)
 	} else {
 		p_section(L, 30, SECTION_TOWER)
-		p_swoop(L,  150, 0, 5, 18, LIGHT)
-		p_swoop(L,  350, 1, 5, 18, DARK)
-		p_row(L,    550, MODEL_SKULL, List().add(2,5,8,11), LIGHT)
-		p_row(L,    650, MODEL_SKULL, List().add(3,6,9,12), DARK)
-		p_line(L,   800, MODEL_EYE, 1, 1, lane(6), LIGHT)
-		p_swoop(L,  900, 0, 5, 18, DARK)
-		p_swoop(L, 1000, 1, 5, 18, LIGHT)
-		p_rain2(L, 1250, MODEL_SKULL, 12, 30)
+		h_snake(L,  100, MODEL_BAT, WAVE_SNAKE, 6, 14, 5, LIGHT)
+		h_snake(L,  300, MODEL_BAT, WAVE_SNAKE, 6, 14, 8, DARK)
+		h_row(L,    500, MODEL_SKULL, WAVE_RIPPLE, List().add(2,5,8,11), 1, LIGHT)
+		h_row(L,    580, MODEL_SKULL, WAVE_RIPPLE, List().add(3,6,9,12), 1, DARK)
+		h_snake(L,  750, MODEL_BAT, WAVE_LOOP, 5, 20, 5, DARK)
+		h_snake(L,  830, MODEL_BAT, WAVE_LOOP, 5, 20, 8, LIGHT)
+		p_line(L,  1000, MODEL_EYE, 1, 1, lane(6), LIGHT)
+		h_snake(L, 1100, MODEL_BAT, WAVE_WIDE, 8, 12, 6.5, DARK)
+		h_snake(L, 1350, MODEL_SKULL, WAVE_DIVE, 6, 10, 6.5, LIGHT)
+		p_rain2(L, 1550, MODEL_SKULL, 10, 30)
 	}
 	emitLevel(L)
 }
 
 /*
-	LEVEL 2 - eyes fill the screen with bullets of their colour
+	LEVEL 2 - eyes fill the screen with bullets of their colour; a wide
+	snake, loops and a rippling row
 */
 level_2_data: {
 	.var L = List()
@@ -129,10 +162,10 @@ level_2_data: {
 		p_line(L, 50, MODEL_EYE, 2, 60, lane(6), DARK)
 	} else {
 		p_row(L,     50, MODEL_EYE, List().add(2,10), DARK)
-		p_swoop(L,  250, 0, 6, 16, LIGHT)
+		h_snake(L,  250, MODEL_BAT, WAVE_WIDE, 8, 12, 6.5, LIGHT)
 		p_row(L,    450, MODEL_EYE, List().add(4,8), LIGHT)
-		p_swoop(L,  650, 1, 6, 16, DARK)
-		p_sweep(L,  850, MODEL_BAT, 6, 30, 1, 2, LIGHT)
+		h_snake(L,  650, MODEL_BAT, WAVE_LOOP, 6, 18, 5, DARK)
+		h_row(L,    850, MODEL_SKULL, WAVE_RIPPLE, List().add(2,5,8,11), 2, LIGHT)
 		p_row(L,   1100, MODEL_EYE, List().add(1,6,11), DARK)
 		p_rain2(L, 1300, MODEL_SKULL, 14, 25)
 	}
@@ -149,8 +182,8 @@ level_3_data: {
 		w_boss(L, 100)
 	} else {
 		p_row(L,     50, MODEL_BEETLE, List().add(3,10), LIGHT)
-		p_swoop(L,  200, 0, 5, 18, DARK)
-		p_swoop(L,  300, 1, 5, 18, LIGHT)
+		h_snake(L,  200, MODEL_BAT, WAVE_SNAKE, 6, 14, 5, DARK)
+		h_snake(L,  300, MODEL_BAT, WAVE_SNAKE, 6, 14, 8, LIGHT)
 		p_row(L,    500, MODEL_BEETLE, List().add(3,10), DARK)
 		p_row(L,    650, MODEL_EYE, List().add(2,6,10), LIGHT)
 		p_rain2(L,  900, MODEL_BAT, 8, 40)
@@ -168,8 +201,8 @@ level_4_data: {
 	p_swoop(L,   58, 1, 6, 16, DARK)
 	p_row(L,    300, MODEL_EYE, List().add(2,10), LIGHT)
 	p_row(L,    320, MODEL_EYE, List().add(6), DARK)
-	p_swoop(L,  550, 0, 6, 16, DARK)
-	p_swoop(L,  558, 1, 6, 16, LIGHT)
+	h_snake(L,  550, MODEL_BAT, WAVE_LOOP, 6, 18, 5, DARK)
+	h_snake(L,  559, MODEL_BAT, WAVE_LOOP, 6, 18, 8, LIGHT)
 	p_rain2(L,  800, MODEL_SKULL, 16, 22)
 	p_line(L,  1000, MODEL_BEETLE, 2, 120, lane(6), DARK)
 	emitLevel(L)
@@ -182,10 +215,11 @@ level_5_data: {
 	.var L = List()
 	p_rain2(L,   50, MODEL_SKULL, 20, 25)
 	p_row(L,    150, MODEL_EYE, List().add(1,11), DARK)
-	p_swoop(L,  400, 0, 8, 14, LIGHT)
+	h_snake(L,  400, MODEL_SKULL, WAVE_DIVE, 8, 10, 6.5, LIGHT)
 	p_row(L,    600, MODEL_EYE, List().add(4,8), LIGHT)
 	p_swoop(L,  700, 1, 8, 14, DARK)
-	p_sweep(L,  950, MODEL_BAT, 8, 25, 0, 2, DARK)
+	h_row(L,    950, MODEL_BAT, WAVE_RIPPLE, List().add(2,5,8,11), 1, DARK)
+	h_row(L,   1030, MODEL_BAT, WAVE_RIPPLE, List().add(3,6,9,12), 1, LIGHT)
 	p_rain2(L, 1200, MODEL_BEETLE, 4, 80)
 	emitLevel(L)
 }
@@ -199,7 +233,8 @@ level_6_data: {
 	p_swoop(L,   57, 1, 8, 14, LIGHT)
 	p_row(L,    300, MODEL_EYE, List().add(1,5,9), LIGHT)
 	p_row(L,    330, MODEL_EYE, List().add(3,7,11), DARK)
-	p_rain2(L,  600, MODEL_SKULL, 16, 20)
+	h_snake(L,  600, MODEL_BAT, WAVE_WIDE, 8, 12, 6.5, DARK)
+	h_snake(L,  800, MODEL_SKULL, WAVE_DIVE, 8, 10, 6.5, LIGHT)
 	w_boss(L, 1100)
 	emitLevel(L)
 }

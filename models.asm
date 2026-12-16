@@ -39,6 +39,13 @@
 .var C_HEART    = 10
 .var C_PDOWN    = 8                  // orange: avoid it!
 
+// hordes: wave patterns (wave_pat)
+.var WAVE_SNAKE = 0                 // narrow snake
+.var WAVE_WIDE  = 1                 // slow snake across the whole playfield
+.var WAVE_LOOP  = 2                 // loops on the way down
+.var WAVE_RIPPLE = 3                // a row that sways
+.var WAVE_DIVE  = 4                 // fast snake
+.var WAVE_Y0    = 30               // paths start above the screen
 .var GROUND     = 213            // y where enemies and pickups land
 .var PLAYER_Y   = 222
 .var PLAY_MIN_X = 120            // inside of the walls
@@ -142,6 +149,10 @@ cb_enemy: {
 	sta sprite_dir_y,x
 	rts
 walk:
+	lda sprite_wp,x                 // in a horde: the wave path
+	beq !+
+	jmp wave
+!:
 	lda sprite_model_id,x
 	cmp #MODEL_BAT
 	beq bat
@@ -273,6 +284,8 @@ eye_descend:
 eye_drop:
 	lda #2
 	sta sprite_dir_y,x
+	jmp ground
+
 
 ground:
 	lda sprite_pol,x                // colour of its polarity
@@ -292,6 +305,86 @@ touch:
 	jmp player_hit
 done:
 	rts
+
+/*
+	HORDES: a wave path, as in the old coin-ops. x = centre + A sin(phase),
+	y = a straight descent (8.8) + B cos(phase) (B: loops). The pattern
+	(wave_pat, 8 bytes) also says where in the phase to shoot.
+	sprite_wp = pattern*8 + 1, sprite_var = phase.
+*/
+wave:
+	lda #0
+	sta sprite_dir_x,x
+	sta sprite_dir_y,x
+	ldy sprite_wp,x
+	dey
+	sty wv_p
+	lda sprite_wyh,x                // first frame: the descent starts so
+	bne go                          // that the path begins at y = WAVE_Y0
+	lda wave_pat+4,y
+	sta wv_sh
+	lda sprite_var,x
+	jsr wave_cos
+	sta wv_t
+	lda #WAVE_Y0
+	sec
+	sbc wv_t
+	sta sprite_wyh,x
+	lda #0
+	sta sprite_wyl,x
+	ldy wv_p
+go:
+	lda sprite_var,x                // phase on
+	sta wv_old
+	clc
+	adc wave_pat+0,y
+	sta sprite_var,x
+	lda sprite_wyl,x                // descent
+	clc
+	adc wave_pat+2,y
+	sta sprite_wyl,x
+	lda sprite_wyh,x
+	adc wave_pat+3,y
+	sta sprite_wyh,x
+	bcs out                         // past the bottom
+	lda wave_pat+4,y                // y: + B cos(phase)
+	sta wv_sh
+	lda sprite_var,x
+	jsr wave_cos
+	clc
+	adc sprite_wyh,x
+	cmp #250
+	bcs out
+	sta sprite_pos_y_lo,x
+	ldy wv_p                        // x: centre + A sin(phase)
+	lda wave_pat+1,y
+	sta wv_sh
+	lda sprite_var,x
+	jsr wave_sin
+	clc
+	adc sprite_wx,x
+	sta sprite_pos_x_lo,x
+	ldy wv_p                        // shoot when the phase passes the point
+	lda wave_pat+5,y
+	sec
+	sbc wv_old
+	cmp wave_pat+0,y                // (point - old) < step: passed now
+	bcs wv_g
+	jsr rand8
+	ldy wv_p
+	cmp wave_pat+7,y
+	bcs wv_g
+	lda sprite_pos_y_lo,x           // not from the bottom of the screen
+	cmp #180
+	bcs wv_g
+	lda wave_pat+6,y
+	jsr enemy_fire
+	jmp ground
+out:
+	lda #250
+	sta sprite_pos_y_lo,x
+wv_g:
+	jmp ground
 }
 
 /*
@@ -464,6 +557,51 @@ ef_i:	.byte 0
 .var FAN = List().add(-256, 0, 256, -384, -192, 0, 192, 384)   // 3, then 5
 fan_vl:	.fill FAN.size(), <FAN.get(i)
 fan_vh:	.fill FAN.size(), >FAN.get(i)
+
+// A = phase -> A = sine of the phase >> wv_sh ($ff: 0). Signed.
+wave_cos: {
+	clc
+	adc #64
+}
+wave_sin: {
+	ldy wv_sh
+	bmi zero
+	tay
+	lda sine,y
+	ldy wv_sh
+	beq out
+!:
+	cmp #$80                        // arithmetic shift right
+	ror
+	dey
+	bne !-
+out:
+	rts
+zero:
+	lda #0
+	rts
+}
+wv_p:	.byte 0
+wv_sh:	.byte 0
+wv_t:	.byte 0
+wv_old:	.byte 0
+sprite_wp:	.fill max_sprites+1, 0   // pattern*8+1 (0: no wave)
+sprite_wx:	.fill max_sprites+1, 0   // centre x
+sprite_wyl:	.fill max_sprites+1, 0   // descent, 8.8 (0: not started)
+sprite_wyh:	.fill max_sprites+1, 0
+sine:	.fill 256, round(52*sin(toRadians(i*360/256))) & $ff
+
+/*
+	Wave patterns: phase step, x amplitude (shift of 52: 0 = 52, 1 = 26,
+	2 = 13, $ff none), descent 8.8 (lo, hi), y amplitude (same as x: loops),
+	phase where it shoots, fire (1 straight, 2 aimed, 3 fan), chance /256.
+*/
+wave_pat:
+	.byte 3, 1,   0, 1, $ff,  64, 2,  70
+	.byte 2, 0, 192, 0, $ff, 192, 1,  90
+	.byte 4, 1,  32, 1,   1, 128, 2,  80
+	.byte 4, 2, 128, 0, $ff,  64, 1,  45
+	.byte 5, 1, 192, 1, $ff,   0, 1,  40
 
 sw_dx:	.byte 0
 swoop_path:     // frames, dx, dy, fire (1 straight, 2 aimed, 3 fan)
@@ -1119,7 +1257,26 @@ normal:
 	and #1                          // bit 0 of x: polarity
 	sta sprite_pol,x
 	iny
+	lda #0                          // a horde: y byte = $80 + phase/32 * 16
+	sta sprite_wp,x                 // + pattern
 	lda ($04),y
+	sta sprite_pos_y_lo,x
+	bpl advance
+	and #$70
+	asl
+	sta sprite_var,x                // phase
+	lda ($04),y
+	and #$0f
+	asl
+	asl
+	asl
+	ora #1
+	sta sprite_wp,x
+	lda sprite_pos_x_lo,x
+	sta sprite_wx,x
+	lda #0
+	sta sprite_wyh,x
+	lda #WAVE_Y0
 	sta sprite_pos_y_lo,x
 
 advance:
