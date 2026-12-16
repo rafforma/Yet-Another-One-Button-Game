@@ -19,6 +19,7 @@ and sometimes a **heart** (extra life).
 - `game.asm` – main loop, sprite multiplexer, title / game over screens
 - `models.asm` – objects (player, enemies, pickups, boss) and their behaviour
 - `levels.asm` – level scripting macros and the 6 levels + endless timeline
+- `sfx.asm` – SID sound effects (all 3 voices, no music): edit the `sfxDef` table
 - `chars.asm` – custom charset: character bullets, stars, walls, power bar, messages
 - `tools/make_sprites.py` – the hires sprites as editable ASCII art → `sprites_hires.bin`
   (`make sprites_hires.bin`, preview in `build/sprites_preview.png`)

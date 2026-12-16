@@ -269,6 +269,8 @@ heart:
 	cmp #5
 	bcs gone
 	inc lives
+	lda #SFX_LIFE
+	jsr sfx_play
 	lda #<msg_life
 	ldy #>msg_life
 	jsr show_msg
@@ -350,11 +352,14 @@ enemy_damage: {
 	beq kill
 	lda #4                          // armour: flash white
 	sta sprite_flash,x
-	rts
+	lda #SFX_CLINK
+	jmp sfx_play
 kill:
 	ldy sprite_model_id,x
 	lda model_points,y
 	jsr add_score
+	lda #SFX_EXPLODE
+	jsr sfx_play
 	lda #ANIM_DIE
 	jsr model_set_anim
 
@@ -386,6 +391,8 @@ boss:
 		lda #3
 		sta sprite_flash,y
 	}
+	lda #SFX_CLINK
+	jsr sfx_play
 	ldx ed_save
 	rts
 boss_dead:
@@ -394,6 +401,8 @@ boss_dead:
 		lda #ANIM_DIE
 		jsr model_set_anim
 	}
+	lda #SFX_BOSS_DIE
+	jsr sfx_play
 	lda #$50
 	jsr add_score
 	ldx boss_ids+2
@@ -445,6 +454,8 @@ spawn_boss_parts: {
 	lda boss_hp_table,x
 	sta boss_hp
 	inc boss_count
+	lda #SFX_BOSS
+	jsr sfx_play
 	lda #0
 	sta boss_phase
 	sta boss_timer
@@ -544,6 +555,8 @@ bs_save:	.byte 0
 */
 player_hit: {
 	stx hit_savex
+	lda #SFX_HIT
+	jsr sfx_play
 	lda #10
 	sta hit_flash
 	dec lives
@@ -637,6 +650,8 @@ double:
 	jsr fire_bullet
 
 turn:
+	lda #SFX_SHOOT
+	jsr sfx_play
 	ldy playerid
 	lda sprite_dir_x,y              // turn around
 	bmi !+
@@ -655,6 +670,8 @@ fire_delay:     // frames between shots for power 0..5
 
 // capsule collected
 power_up: {
+	lda #SFX_POWER
+	jsr sfx_play
 	lda power
 	cmp #5
 	bcs max

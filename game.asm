@@ -165,6 +165,7 @@ v1:
 	
 sprupdateflag:
 	.byte 0
+#import "sfx.asm"
 #import "models.asm"
 #import "levels.asm"
 #import "chars.asm"
@@ -307,6 +308,7 @@ brkirq:
 irq1: {
 
 	saveregs()
+	jsr sfx_update
 		
 		
 	lda sprupdateflag               //New sprites?
@@ -354,6 +356,7 @@ main: {
 	sta 53280
 	sta 53281
 	jsr init_charset
+	jsr sfx_init
 	
 	lda $dd02
 	ora #3
@@ -472,6 +475,8 @@ loop:
 	cmp #HOLD_FRAMES
 	bcc loop
 	jsr draw_mode                   // show the full bar
+	lda #SFX_START
+	jsr sfx_play
 	jsr wait_release
 	rts
 released:
@@ -482,6 +487,8 @@ released:
 	lda game_mode
 	eor #1
 	sta game_mode
+	lda #SFX_TAP
+	jsr sfx_play
 	jmp loop
 }
 
@@ -635,6 +642,8 @@ stage_banner: {
 }
 
 next_stage: {
+	lda #SFX_CLEAR
+	jsr sfx_play
 	print(banner_clear_txt)
 	ldx #100
 	jsr wait_frames
@@ -858,6 +867,8 @@ f_raster_2:
 gmt:
 	.byte 0
 game_over_screen: {
+	lda #SFX_GAMEOVER
+	jsr sfx_play
 	lda #8                          // slow red border flash (photosensitivity-safe)
 	sta gmt
 !:	

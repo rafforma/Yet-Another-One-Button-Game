@@ -485,6 +485,8 @@ found:
 !:
 	lda #1
 	sta eb_on,x
+	lda #SFX_ESHOT
+	jsr sfx_play
 out:
 	ldx es_save
 	rts
