@@ -5,7 +5,8 @@ Background tiles for the scrolling playfield (scroll.asm).
 A super tile is 4 x 4 characters (32 x 32 pixels). The playfield is 16
 columns wide: a map row is 4 super tiles. The characters are cut from the
 drawings and shared (a character used twice is stored once); code 32 (space)
-is the empty character. Colour: one per super tile (every character of it).
+is the empty character. The characters are multicolour; colour RAM: one
+colour per super tile (every character of it), the accents.
 
 For now the data is hand-made here (the editor comes later): a lattice
 tower with plates on its sides.
@@ -28,8 +29,16 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FREE = [c for c in range(0x40, 0xb0) if c != 0xa0]   # $b0-$d7: software sprites, $d8-$df: enemy bullets
 
 
+# Multicolour: a super tile is 16 x 32 fat pixels, 2 bits each:
+#   0 background, 1 = $d022 (dark: shadows), 2 = $d023 (the structure),
+#   3 = colour RAM (the super tile's own colour: accents).
+# Under a bullet the 3s are shown as 2 (the cell takes the bullet's colour).
+BG, DARK, BODY, ACCENT = 0, 1, 2, 3
+W, H = 16, 32
+
+
 def canvas():
-    im = Image.new("1", (32, 32), 0)
+    im = Image.new("L", (W, H), BG)
     return im, ImageDraw.Draw(im)
 
 
@@ -37,62 +46,60 @@ def empty():
     return canvas()[0]
 
 
-def lattice():
-    """a piece of girder: two beams, a cross brace"""
-    im, d = canvas()
-    d.rectangle([0, 0, 3, 31], outline=1)
-    d.rectangle([28, 0, 31, 31], outline=1)
-    d.line([4, 0, 27, 0], fill=1)
-    d.line([4, 2, 27, 2], fill=1)
-    d.line([4, 2, 27, 31], fill=1)
-    d.line([27, 2, 4, 31], fill=1)
-    return im
-
-
 def lattice_l():
-    """left half of the tower: beam on the left only, braces to the middle"""
+    """left half of the tower: a beam on the left, cross braces to the middle"""
     im, d = canvas()
-    d.rectangle([0, 0, 3, 31], outline=1)
-    d.line([4, 0, 31, 0], fill=1)
-    d.line([4, 2, 31, 2], fill=1)
-    d.line([4, 2, 31, 31], fill=1)
-    d.line([31, 2, 4, 31], fill=1)
-    for y in range(4, 32, 8):                       # bolts on the outside
-        d.point([(-1 + 0, y)], fill=1)
+    d.line([0, 0, 0, 31], fill=ACCENT)              # the beam: light, body, shadow
+    d.line([1, 0, 1, 31], fill=BODY)
+    d.line([2, 3, 2, 31], fill=DARK)
+    d.line([1, 0, 15, 0], fill=ACCENT)              # the crossbar
+    d.line([1, 1, 15, 1], fill=BODY)
+    d.line([3, 2, 15, 2], fill=DARK)
+    d.line([3, 3, 15, 31], fill=BODY)               # the braces
+    d.line([15, 3, 3, 31], fill=BODY)
+    for y in range(6, 32, 8):                       # bolts on the beam
+        d.point([(1, y)], fill=ACCENT)
     return im
 
 
 def lattice_r():
-    return lattice_l().transpose(Image.FLIP_LEFT_RIGHT)
+    return mirror(lattice_l())
 
 
 def plate_l():
     """riveted plate on an arm, left of the tower"""
     im, d = canvas()
-    d.rectangle([2, 4, 27, 27], outline=1)
-    d.rectangle([4, 6, 25, 25], outline=1)
-    d.line([28, 14, 31, 14], fill=1)                # the arm
-    d.line([28, 17, 31, 17], fill=1)
-    for x, y in ((7, 9), (22, 9), (7, 22), (22, 22)):
-        d.rectangle([x - 1, y - 1, x, y], fill=1)
+    d.rectangle([1, 4, 13, 27], fill=DARK)          # the panel
+    d.rectangle([1, 4, 13, 27], outline=ACCENT)
+    d.line([1, 4, 13, 4], fill=ACCENT)
+    d.line([13, 5, 13, 27], fill=BODY)              # its lit edge
+    d.line([2, 27, 13, 27], fill=BODY)
+    d.rectangle([3, 7, 11, 24], outline=BODY)
+    for x, y in ((4, 9), (10, 9), (4, 22), (10, 22)):
+        d.point([(x, y)], fill=ACCENT)
+    d.line([14, 14, 15, 14], fill=BODY)             # the arm
+    d.line([14, 15, 15, 15], fill=DARK)
+    d.line([14, 17, 15, 17], fill=BODY)
     return im
 
 
 def plate_r():
-    return plate_l().transpose(Image.FLIP_LEFT_RIGHT)
+    return mirror(plate_l())
 
 
 def cap_top_l():
     im, d = canvas()
-    d.polygon([(0, 31), (0, 20), (12, 8), (31, 8), (31, 31)], outline=1)
-    d.line([4, 31, 4, 21], fill=1)
-    d.line([4, 21, 14, 12], fill=1)
-    d.line([14, 12, 31, 12], fill=1)
+    d.polygon([(0, 31), (0, 20), (6, 8), (15, 8), (15, 31)], outline=BODY)
+    d.line([0, 20, 6, 8], fill=ACCENT)
+    d.line([6, 8, 15, 8], fill=ACCENT)
+    d.line([2, 31, 2, 21], fill=DARK)
+    d.line([2, 21, 7, 12], fill=DARK)
+    d.line([7, 12, 15, 12], fill=BODY)
     return im
 
 
 def cap_top_r():
-    return cap_top_l().transpose(Image.FLIP_LEFT_RIGHT)
+    return mirror(cap_top_l())
 
 
 def cap_bot_l():
@@ -103,8 +110,12 @@ def cap_bot_r():
     return cap_top_r().transpose(Image.FLIP_TOP_BOTTOM)
 
 
+def mirror(im):
+    return im.transpose(Image.FLIP_LEFT_RIGHT)
+
+
 # super tiles: (name, drawing, colour = tm index 0-7)
-LATTICE, PLATE = 3, 5
+LATTICE, PLATE = 1, 5                   # accents: white lights, green plates
 SUPER = [
     ("empty", empty, 0),
     ("lattice_l", lattice_l, LATTICE),
@@ -140,7 +151,7 @@ def cells(im):
     for cy in range(4):
         for cx in range(4):
             out.append(bytes(
-                sum(im.getpixel((cx * 8 + x, cy * 8 + y)) << (7 - x) for x in range(8))
+                sum(im.getpixel((cx * 4 + x, cy * 8 + y)) << (6 - 2 * x) for x in range(4))
                 for y in range(8)))
     return out
 
@@ -187,12 +198,21 @@ def main():
 
     if "--preview" in sys.argv:
         for name, rows in SECTIONS:
-            im = Image.new("RGB", (128, 32 * len(rows)), (64, 64, 200))
+            pal = {"bg": (62, 81, 240), 1: (0, 0, 0), 2: (145, 245, 220)}
+            acc = {1: (255, 255, 255), 5: (119, 220, 70), 0: (0, 0, 0)}
+            im = Image.new("RGB", (128, 32 * len(rows)), pal["bg"])
+            px = im.load()
             for y, r in enumerate(rows):
                 for x, t in enumerate(r):
-                    _, draw, _ = SUPER[S[t]]
-                    tile = draw().convert("L").point(lambda v: 255 if v else 0)
-                    im.paste((255, 255, 255), (x * 32, y * 32), tile)
+                    _, draw, col = SUPER[S[t]]
+                    tile = draw()
+                    for ty in range(H):
+                        for tx in range(W):
+                            v = tile.getpixel((tx, ty))
+                            if v:
+                                c = acc[col] if v == ACCENT else pal[v]
+                                for k in range(2):
+                                    px[x * 32 + tx * 2 + k, y * 32 + ty] = c
             im = im.resize((im.width * 3, im.height * 3), Image.NEAREST)
             im.save(os.path.join(ROOT, "build", f"tiles_{name}_preview.png"))
 

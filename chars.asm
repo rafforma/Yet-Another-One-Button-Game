@@ -21,7 +21,7 @@
 .var CH_BEAM     = $eb               // boss laser: beam
 .var POOL_FIRST  = $b0               // $b0-$d7: characters made on the fly (bullets
 .var POOL_N      = 40                // over the tiles, "software sprites")
-.var TILE_MC     = $b800             // multicolour copies of the tile characters
+.var TILE_MC     = $b800             // copies of the tile characters (tiles_mc)
 .var TILE_MC_BASE = TILE_MC - $40*8  // ($40 .. POOL_FIRST-1), made at the start
 .var zp_ss       = $22               // software sprites: source, destination (BASIC
                                     // temporaries: BASIC is off)
@@ -144,11 +144,12 @@ sp_mask:
 	.for (var c=SP_FIRST;c<256;c++) .for (var k=0;k<8;k++) .byte mcMask(bulletGlyph(c,k))
 sp_rows:
 	.for (var c=SP_FIRST;c<256;c++) .byte bulletRows(c)
-// hires byte -> multicolour: a pair with a pixel on -> 10 ($d023)
-hires_mc:
+// a tile byte under a bullet: pairs 11 (colour RAM, now the bullet's
+// colour) -> 10 ($d023, the structure)
+tile_remap:
 	.for (var b=0;b<256;b++) {
-		.var m = 0
-		.for (var p=0;p<4;p++) .if (((b >> (p*2)) & 3) != 0) .eval m = m | (2 << (p*2))
+		.var m = b
+		.for (var p=0;p<4;p++) .if (((b >> (p*2)) & 3) == 3) .eval m = m ^ (1 << (p*2))
 		.byte m
 	}
 
@@ -191,8 +192,8 @@ init_charset: {
 	jsr tiles_mc
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
-	// multicolour characters: only cells with colour RAM 8-15 (the side
-	// panels) use it, everything else keeps colours 0-7 and stays hires
+	// multicolour characters: cells with colour RAM 8-15 (tiles, software
+	// sprites, enemy bullets); text, stars and walls stay hires
 	lda $d016
 	ora #$10
 	sta $d016
@@ -1207,8 +1208,8 @@ ss_src:	.byte 0
 ss_dst:	.byte 0
 ss_glyph:	.byte 0
 
-// multicolour copies of the tile characters: a pair with a pixel on ->
-// 10 ($d023, the tiles' colour)
+// copies of the tile characters for the software sprites, with the
+// accents (11) as structure (10): see tile_remap
 tiles_mc: {
 	lda #<(CHARSET+$40*8)
 	sta zp_ss
@@ -1224,7 +1225,7 @@ tiles_mc: {
 	lda (zp_ss),y
 	sty ss_y
 	tay
-	lda hires_mc,y
+	lda tile_remap,y
 	ldy ss_y
 	sta (zp_sd),y
 	iny

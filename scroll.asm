@@ -204,6 +204,7 @@ tile:
 	lda st_colour,y
 	tay
 	lda tm,y
+	ora #8                          // multicolour
 	sta nr_tmp
 	lda sc_k                        // codes of row k: k*4 .. k*4+3
 	asl
