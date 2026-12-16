@@ -406,9 +406,9 @@ mainloop:
 	jsr game_over_screen
 	jmp title
 not_over:
-	lda stage_done                  // levels mode: timeline finished,
-	beq play                        // wait for the last enemy to go
-	jsr count_enemies
+	lda stage_done                  // waves finished: the next level follows
+	beq play                        // straight away, but not while a boss lives
+	lda boss_hp
 	bne play
 	jsr next_stage
 play:
@@ -530,13 +530,11 @@ game_reset: {
 	sta sprite_first_free
 	sta hit_flash
 	sta stage_done
+	sta boss_hp
 	sta nspawn
 	sta nspawn+1
 	lda #3
 	sta lives
-	lda #1
-	sta stage
-	lda #0
 	sta level_idx
 	sta level_n
 	sta boss_count
@@ -578,40 +576,13 @@ game_reset: {
 	jsr draw_walls
 	jsr draw_hud
 	jsr draw_power
-	
-	print(hud_stage_txt)
-	jsr wait_release
-	jsr stage_banner
-	rts
+	jmp wait_release
 }
 
 /*
-	LEVELS MODE
+	NEXT LEVEL: no banner, no pause. The game just goes on, a little harder.
 */
-stage_banner: {
-	print(banner_stage_txt)
-	printbcd2(bank+$0400+11*40+22,stage)
-	ldx #100
-	jsr wait_frames
-	jmp clear_banner
-}
-
 next_stage: {
-	lda #SFX_CLEAR
-	jsr sfx_play
-	print(banner_clear_txt)
-	ldx #100
-	jsr wait_frames
-	jsr clear_banner
-	
-	sed
-	lda stage
-	clc
-	adc #1
-	sta stage
-	cld
-	printbcd2(bank+$0400+11*40+31,stage)
-	
 	inc level_n                     // harder every level
 	jsr set_difficulty
 	inc level_idx                   // wave patterns repeat after the last one
@@ -621,37 +592,7 @@ next_stage: {
 	lda #0
 	sta level_idx
 !:
-	jsr start_timeline
-	jmp stage_banner
-}
-
-clear_banner: {
-	ldx #15
-	lda #32
-!:
-	sta bank+$0400+11*40+12,x
-	dex
-	bpl !-
-	rts
-}
-
-// A = number of live enemies, Z set when none
-count_enemies: {
-	ldx #0
-	ldy #0
-next:
-	lda sprite_state,x
-	beq skip
-	lda sprite_type,x
-	cmp #TYPE_ENEMY
-	bne skip
-	iny
-skip:
-	inx
-	cpx #max_sprites
-	bne next
-	tya
-	rts
+	jmp start_timeline
 }
 
 /*
@@ -2128,16 +2069,6 @@ title_txt:
 	scrText(15,14,1,"PRESS BUTTON")
 	scrText(22,13,15,"HI SCORE 0000")
 	.word $ffff
-hud_stage_txt:
-	scrText(10,31,15,"LEVEL")
-	scrText(11,31,1,"01")
-	.word $ffff
-banner_stage_txt:
-	scrText(11,16,7,"LEVEL 01")
-	.word $ffff
-banner_clear_txt:
-	scrText(11,14,7,"LEVEL CLEAR")
-	.word $ffff
 newrec_txt:
 	scrText(18,14,7,"NEW RECORD!")
 	.word $ffff
@@ -2421,8 +2352,6 @@ lives:
 	.byte 3
 hit_flash:
 	.byte 0
-stage:                              // BCD
-	.byte 1
 stage_done:
 	.byte 0
 hi_show:

@@ -10,7 +10,8 @@ Press the button on the title screen to play.
 Leave the title alone for a few seconds to see the **hall of fame** (top 5).
 Made the top 5? Enter your 3 letters arcade style: **hold** to scroll A-Z, **tap** to confirm.
 
-The game is endless: level after level, each one harder than the one before
+The game is endless and seamless: no level banners or pauses, the waves just
+keep coming, each level harder than the one before
 (denser waves, faster enemies, quicker shots; maximum from level 16).
 The 6 hand-made wave patterns repeat, with a boss every 3rd level.
 

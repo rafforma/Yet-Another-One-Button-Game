@@ -422,6 +422,8 @@ boss:
 	ldx ed_save
 	rts
 boss_dead:
+	lda #0
+	sta boss_hp                     // no boss alive: the waves go on
 	.for (var i=0;i<4;i++) {
 		ldx boss_ids+i
 		lda #ANIM_DIE
@@ -843,8 +845,8 @@ cont:
 	cmp #$ff
 	bne check
 
-	lda #1                          // end of the level: wait for the last enemy
-	sta stage_done
+	lda #1                          // end of the level: the next one follows
+	sta stage_done                  // (after the boss, if there is one)
 	rts
 
 check:
