@@ -538,6 +538,7 @@ game_reset: {
 	sta nspawn+1
 	lda #3
 	sta lives
+	lda #0
 	sta level_idx
 	sta level_n
 	sta boss_count

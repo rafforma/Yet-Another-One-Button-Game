@@ -640,29 +640,24 @@ set_difficulty: {
 	sta eye_rate
 	lda diff_boss,x
 	sta boss_rate
-	lda diff_land,x
-	sta land_time
 	rts
 }
 //  level:      1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16+
-diff_speed:     // extra timeline speed /256: waves get denser
-	.byte       0, 20, 40, 60, 80,100,120,140,160,180,200,215,230,240,250,255
+diff_speed:     // timeline speed in 1/128: 128 = the pace the levels were written for
+	.byte      76, 86, 96,106,116,128,140,152,165,178,192,206,220,234,246,255
 diff_skull:     // skull fall speed (pixels per frame)
-	.byte       2,  2,  2,  2,  2,  2,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3
+	.byte       1,  1,  1,  2,  2,  2,  2,  2,  3,  3,  3,  3,  3,  3,  3,  3
 diff_slow:      // beetle and bat fall speed
-	.byte       1,  1,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  2,  2
+	.byte       1,  1,  1,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  2
 diff_eye:       // frames between eye shots
-	.byte      50, 48, 46, 44, 42, 40, 38, 36, 34, 32, 30, 28, 26, 24, 22, 20
+	.byte      80, 74, 68, 62, 56, 50, 46, 42, 38, 34, 30, 28, 26, 24, 22, 20
 diff_boss:      // frames between boss shots
-	.byte      36, 36, 34, 34, 32, 30, 28, 26, 24, 22, 20, 20, 18, 18, 16, 16
-diff_land:      // frames a landed enemy blocks the way
-	.byte      40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96,100
+	.byte      56, 52, 48, 44, 40, 36, 34, 32, 28, 26, 24, 22, 20, 18, 16, 16
 
-skull_vy:	.byte 2
+skull_vy:	.byte 1
 slow_vy:	.byte 1
 eye_rate:	.byte 50
 boss_rate:	.byte 36
-land_time:	.byte 40
 level_n:	.byte 0
 
 // A = sprites in use
@@ -743,20 +738,18 @@ advance:
 	sta game_idx_hi
 	jmp cont
 
-leave:
-	inc game_time_lo
-	bne !+
-	inc game_time_hi
-!:
-	lda time_frac
-	clc
-	adc speed_frac
-	sta time_frac
-	bcc !+
-	inc game_time_lo
-	bne !+
-	inc game_time_hi
-!:
+leave:                              // clock: speed_frac/128 ticks per frame
+	.for (var k=0;k<2;k++) {
+		lda time_frac
+		clc
+		adc speed_frac
+		sta time_frac
+		bcc !+
+		inc game_time_lo
+		bne !+
+		inc game_time_hi
+	!:
+	}
 	rts
 }
 

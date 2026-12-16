@@ -31,7 +31,7 @@ boss_start: {
 	sta boss_shots
 	lda #7
 	sta boss_color
-	lda boss_count                  // 20, 30, 40, 50 hits
+	lda boss_count                  // 12, 20, 30, 40 hits
 	cmp #3
 	bcc !+
 	lda #3
@@ -45,7 +45,7 @@ boss_start: {
 }
 boss_hp_table:
 	.if (cmdLineVars.containsKey("bossweak")) .byte 1,1,1,1   // test: dies at once
-	else .byte 20,30,40,50
+	else .byte 12,20,30,40
 
 boss_update: {
 	lda boss_on
