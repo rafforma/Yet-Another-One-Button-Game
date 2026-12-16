@@ -500,15 +500,15 @@ update_player: {
 	lda #-2
 	sta sprite_dir_x,y
 
-check_press:                        // held: autofire, turn only on a new press
-	lda joy
+check_press:                        // only a new press shoots and turns:
+	lda joy                         // holding the button does nothing
 	and #$10
 	bne down
 	sta fire_down                   // released
 	rts
 down:
 	lda fire_down
-	sta fire_was
+	bne none                        // still held
 	lda #1
 	sta fire_down
 	ldx power
@@ -538,8 +538,6 @@ shot:
 	jsr sfx_play
 
 no_shot:
-	lda fire_was                    // already held: no turn
-	bne none
 	ldy playerid
 	lda sprite_dir_x,y              // turn around
 	bmi !+
@@ -553,7 +551,6 @@ none:
 	rts
 }
 fire_down:	.byte 0
-fire_was:	.byte 0
 
 /*
 	WEAPONS, one per power level (0..4):
