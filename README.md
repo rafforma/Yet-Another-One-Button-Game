@@ -15,7 +15,7 @@ keep coming, each level harder than the one before
 (denser waves, faster enemies, quicker shots; maximum from level 16).
 The 6 hand-made wave patterns repeat, with a boss every 3rd level.
 
-Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, and a giant boss made of characters that drools bullets.
+Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, and a giant boss made of characters that slides sideways, lets enemies out of its eyes and fires a laser (watch the red warning line).
 Shot enemies drop capsules and sometimes a **heart** (extra life).
 
 ### Weapons
@@ -54,6 +54,6 @@ make KICKASS=/path/KickAss.jar   # if KickAss.jar lives elsewhere
 ```
 
 Test builds with a simulated button (for unattended runs in VICE):
-`java -jar KickAss.jar game.asm :autoplay=1 [:shortlevel=1] [:startpower=N] [:lowhof=1] [:bossnow=1] [:bossweak=1]`
+`java -jar KickAss.jar game.asm :autoplay=1 [:shortlevel=1] [:startpower=N] [:lowhof=1] [:bossnow=1] [:bossweak=1] [:bosstough=1]`
 
 `old/` holds earlier experimental versions of the source, kept for reference.

@@ -14,8 +14,8 @@
 .var CH_STAR     = $e0               // $e0-$e7: star on pixel row 0..7
 .var CH_WALL_L   = $e8
 .var CH_WALL_R   = $e9
-.var CH_SLOT     = $ea               // (old small slots, unused)
-.var CH_SLOT_ON  = $eb
+.var CH_WARN     = $ea               // boss laser: warning line
+.var CH_BEAM     = $eb               // boss laser: beam
 .var CH_BAR      = $c0               // $c0-$c3 empty slot, $c4-$c7 full slot (2x2 chars)
 .var BAR_ROW     = 0
 .var BAR_COL     = 13                // 5 slots, 2 chars + 1 gap: columns 13..26
@@ -35,9 +35,9 @@ custom_chars:
 	// walls: yellow stripe next to the red block
 	.fill 8, %11100000
 	.fill 8, %00000111
-	// power slots
-	.byte %01111110,%10000001,%10000001,%10000001,%10000001,%10000001,%10000001,%01111110
-	.byte %01111110,%10000001,%10111101,%10111101,%10111101,%10111101,%10000001,%01111110
+	// boss laser: dotted warning line, then the beam (2 chars wide)
+	.byte %00011000,0,%00011000,0,%00011000,0,%00011000,0
+	.byte %10111101,%11011011,%11111111,%01111110,%10111101,%11011011,%11111111,%01111110
 	// medium bullets: 4 pixels wide
 	.var med = List().add(%0110, %1111, %1111, %1111)
 	.for (var xo=0;xo<2;xo++) {

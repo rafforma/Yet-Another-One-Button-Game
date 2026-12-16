@@ -1,14 +1,20 @@
 /*
 	THE BOSS: a giant face made of characters (data in panels.asm, drawn by
 	tools/boss_art.py), as wide as the playfield. It rises from under the
-	HUD, bobs up and down, blinks, and spits drool (enemy bullets) from its
-	mouth. Player bullets hit it when they enter one of its characters
-	(boss_flag table). No sprites are used.
+	power bar, slides left and right (its sides go under the walls), blinks,
+	lets enemies out of its eyes and fires a laser from its mouth: first a
+	dotted warning line, then a 2 character wide beam down to the bottom.
+	Player bullets hit it when they enter one of its characters (boss_flag
+	table). No sprites are used.
 */
 .var BOSS_TOP   = 2                  // screen row of its top: right under the power bar
 .var BOSS_COL   = 12
-.var BOSS_ROWS  = BOSS_H+2           // rows it can cover (bobbing 0..2)
-.var BOSS_MOUTH = 6                  // map row of the mouth's lower lip
+.var BOSS_MAXX  = 3                  // slides -3..+3 columns
+.var LASER_COL  = BOSS_COL+7         // laser columns at boss_x = 0 (mouth)
+.var LASER_TOP  = BOSS_TOP+BOSS_H    // first row under the boss
+.var LASER_BOT  = 24
+.var WARN_TIME  = 40
+.var BEAM_TIME  = 36
 
 // states
 .var BS_OFF   = 0
@@ -28,8 +34,11 @@ boss_start: {
 	sta boss_t
 	sta boss_fire
 	sta boss_flash
-	sta boss_shots
+	sta boss_x
 	sta boss_eye
+	sta laser_state
+	lda #1
+	sta boss_dir
 	lda #3
 	sta boss_kind
 	lda #60
@@ -73,51 +82,51 @@ boss_update: {
 	cmp #BS_DIE
 	beq die
 
-	// fight: every 32 frames blink and move (bob 0,1,2,1)
-	lda boss_t
+	// fight
+	jsr eye_spawn
+	lda laser_state
+	beq move
+	jmp laser_update
+move:
+	lda boss_t                      // blink every 32 frames
 	and #31
-	bne attack
+	bne !+
 	lda boss_frame
 	eor #1
 	sta boss_frame
-	lda boss_t
-	lsr
-	lsr
-	lsr
-	lsr
-	lsr
-	and #3
-	tax
-	lda bob_table,x
-	clc
-	adc #BOSS_TOP
-	sta boss_row
 	jsr boss_draw
-attack:
-	jsr eye_spawn
-	inc boss_fire
-	lda boss_fire
-	cmp boss_rate
-	bcc done
+!:
+	lda boss_t                      // slide one column every 16 frames
+	and #15
+	bne charge
+	lda boss_x
+	clc
+	adc boss_dir
+	sta boss_x
+	cmp #BOSS_MAXX
+	beq turn
+	cmp #-BOSS_MAXX
+	bne draw
+turn:
+	lda #0
+	sec
+	sbc boss_dir
+	sta boss_dir
+draw:
+	jsr boss_draw
+charge:
+	inc boss_fire                   // time for the laser?
+	lda boss_rate
+	asl
+	cmp boss_fire
+	bcs done
 	lda #0
 	sta boss_fire
-	jsr rand8                       // one drop under the mouth...
-	and #3
-	clc
-	adc #6
-	jsr spit
-	inc boss_shots                  // ...and every 4th time a volley of 3
-	lda boss_shots
-	and #3
-	bne done
-	lda #4
-	jsr spit
-	lda #11
-	jsr spit
+	jmp laser_start
 done:
 	rts
 
-enter:                              // rise out from under the HUD
+enter:                              // come down from under the power bar
 	lda boss_t
 	and #7
 	bne done
@@ -151,10 +160,9 @@ die:                                // crumble from the bottom, row by row
 redraw:
 	jmp boss_draw
 }
-bob_table:	.byte 0,1,2,1
 
 // every 3x the shooting interval an enemy comes out of an eye (left, right
-// in turn): skulls, and every 3rd time a bat. At most 6 sprites in play.
+// in turn): skulls, and every 3rd time a bat. At most 6 enemies in play.
 eye_spawn: {
 	dec boss_spawn
 	bne out
@@ -179,16 +187,15 @@ eye_spawn: {
 	cmp #$ff
 	beq out
 	tax
+	lda boss_x                      // x = eye centre + boss_x*8
+	asl
+	asl
+	asl
 	ldy boss_eye
-	lda eye_x,y
-	sta sprite_pos_x_lo,x
-	lda boss_row
 	clc
-	adc #1
-	asl
-	asl
-	asl
-	adc #50
+	adc eye_x,y
+	sta sprite_pos_x_lo,x
+	lda #50+(BOSS_TOP+1)*8
 	sta sprite_pos_y_lo,x
 out:
 	rts
@@ -196,27 +203,146 @@ out:
 // sprite x of the eye centres (map pixels 40 and 88), sprite centred
 eye_x:	.byte 24+BOSS_COL*8+40-12, 24+BOSS_COL*8+88-12
 
-// A = map column: a drop of drool from the mouth row
-spit: {
+/*
+	LASER from the mouth: WARN_TIME frames of dotted line, then BEAM_TIME
+	frames of beam. It only draws on empty / star cells and only erases
+	its own characters. The boss stands still meanwhile.
+*/
+laser_start: {
+	lda boss_x
 	clc
-	adc #BOSS_COL
+	adc #LASER_COL
+	sta laser_col
+	lda #1
+	sta laser_state
+	lda #WARN_TIME
+	sta laser_time
+	lda #CH_WARN
+	sta laser_ch
+	lda #2                          // red warning
+	sta laser_c
+	lda #SFX_TAP
+	jsr sfx_play
+	jmp laser_draw
+}
+
+laser_update: {
+	dec laser_time
+	bne going
+	lda laser_state
+	cmp #1
+	bne stop
+	lda #2                          // warning over: fire
+	sta laser_state
+	lda #BEAM_TIME
+	sta laser_time
+	lda #CH_BEAM
+	sta laser_ch
+	lda #SFX_LASER
+	jsr sfx_play
+	jmp laser_draw
+stop:
+	jmp laser_off
+going:
+	lda laser_state
+	cmp #2
+	bne out
+	lda boss_t                      // beam flickers white / cyan / yellow
+	and #3
+	tax
+	lda beam_cols,x
+	sta laser_c
+	jsr laser_draw
+	// hit test: the ship spans x+4 .. x+20, the beam col*8+24 .. +16
+	ldy playerid
+	lda laser_col
 	asl
 	asl
 	asl
 	clc
-	adc #24
-	pha
-	lda boss_row
-	clc
-	adc #BOSS_MOUTH+1
-	asl
-	asl
-	asl
-	clc
-	adc #50
-	tay
-	pla
-	jmp spawn_ebullet
+	adc #24-20                      // beam left - 20
+	cmp sprite_pos_x_lo,y           // ship right edge > beam left ?
+	bcs out
+	adc #16+20-4                    // beam right - 4
+	cmp sprite_pos_x_lo,y           // ship left edge < beam right ?
+	bcc out
+	beq out
+	jsr laser_off
+	jmp player_hit
+out:
+	rts
+}
+beam_cols:	.byte 1,3,7,3
+
+// draw laser_ch in colour laser_c on the laser columns
+laser_draw: {
+	lda #LASER_TOP
+	sta ld_r
+row:
+	lda ld_r
+	setRow()
+	ldy laser_col
+	jsr cell
+	iny
+	jsr cell
+	inc ld_r
+	lda ld_r
+	cmp #LASER_BOT+1
+	bne row
+	rts
+cell:
+	lda (zp_scr),y
+	cmp #32
+	beq put
+	cmp #CH_WARN
+	beq put
+	cmp #CH_BEAM
+	beq put
+	and #$f8
+	cmp #CH_STAR
+	bne skip
+put:
+	lda laser_ch
+	sta (zp_scr),y
+	lda laser_c
+	sta (zp_col),y
+skip:
+	rts
+}
+
+// remove the laser (any phase)
+laser_off: {
+	lda laser_state
+	beq out
+	lda #0
+	sta laser_state
+	sta boss_fire
+	lda #LASER_TOP
+	sta ld_r
+row:
+	lda ld_r
+	setRow()
+	ldy laser_col
+	jsr cell
+	iny
+	jsr cell
+	inc ld_r
+	lda ld_r
+	cmp #LASER_BOT+1
+	bne row
+out:
+	rts
+cell:
+	lda (zp_scr),y
+	cmp #CH_WARN
+	beq clr
+	cmp #CH_BEAM
+	bne !+
+clr:
+	lda #32
+	sta (zp_scr),y
+!:
+	rts
 }
 
 // a player bullet entered a boss character: damage in dmg
@@ -238,12 +364,12 @@ boss_hit: {
 	lda #SFX_CLINK
 	jmp sfx_play
 dead:
+	jsr laser_off
 	lda #0
 	sta boss_hp                     // no boss alive: the waves go on
+	sta boss_flash
 	lda #BS_DIE
 	sta boss_on
-	lda #0
-	sta boss_flash
 	lda #SFX_BOSS_DIE
 	jsr sfx_play
 	lda #$50
@@ -270,11 +396,19 @@ boss_drops: {
 }
 
 /*
-	Draw the boss in rows BOSS_TOP .. BOSS_TOP+BOSS_ROWS-1 at boss_row,
-	with boss_vis rows of its map, frame boss_frame, colour boss_color.
-	Cells outside it that still hold boss characters are cleared.
+	Draw the boss in rows BOSS_TOP .. BOSS_TOP+BOSS_H-1, shifted by boss_x
+	columns and clipped to the playfield, with boss_vis rows of its map
+	(row boss_row on top), frame boss_frame, colour boss_color. Cells that
+	still hold boss characters but are no longer covered are cleared.
 */
 boss_draw: {
+	lda #BOSS_COL                   // first screen column of the map
+	clc
+	adc boss_x
+	sta bd_lo
+	clc
+	adc #BOSS_W
+	sta bd_hi
 	lda #BOSS_TOP
 	sta bd_r
 row:
@@ -284,7 +418,12 @@ row:
 	sec
 	sbc boss_row                    // map row (unsigned: <0 is big)
 	cmp boss_vis
-	bcs empty_row
+	bcc in_map
+	lda #0                          // empty row: clear everything
+	sta bd_lo2
+	sta bd_hi2
+	jmp cols
+in_map:
 	asl                             // * 16 = BOSS_W
 	asl
 	asl
@@ -292,13 +431,29 @@ row:
 	ldx boss_frame
 	clc
 	adc map_lo,x
-	sta src+1
+	sta bd_ptr
 	lda map_hi,x
 	adc #0
+	sta bd_ptr+1
+	lda bd_ptr                      // src = map row - first column
+	sec
+	sbc bd_lo
+	sta src+1
+	lda bd_ptr+1
+	sbc #0
 	sta src+2
+	lda bd_lo
+	sta bd_lo2
+	lda bd_hi
+	sta bd_hi2
+cols:
 	ldy #BOSS_COL
 !:
-src:	lda $ffff,y                     // map address - BOSS_COL
+	cpy bd_lo2
+	bcc clear
+	cpy bd_hi2
+	bcs clear
+src:	lda $ffff,y
 	cmp #32
 	beq clear
 	sta (zp_scr),y
@@ -316,29 +471,16 @@ next:
 	iny
 	cpy #BOSS_COL+BOSS_W
 	bne !-
-	jmp row_done
-empty_row:
-	ldy #BOSS_COL
-!:
-	lda (zp_scr),y
-	tax
-	lda boss_flag,x
-	beq !+
-	lda #32
-	sta (zp_scr),y
-!:
-	iny
-	cpy #BOSS_COL+BOSS_W
-	bne !--
-row_done:
 	inc bd_r
 	lda bd_r
-	cmp #BOSS_TOP+BOSS_ROWS
-	bne row
+	cmp #BOSS_TOP+BOSS_H
+	beq !+
+	jmp row
+!:
 	rts
 }
-map_lo:	.byte <(boss_map0-BOSS_COL), <(boss_map1-BOSS_COL)
-map_hi:	.byte >(boss_map0-BOSS_COL), >(boss_map1-BOSS_COL)
+map_lo:	.byte <boss_map0, <boss_map1
+map_hi:	.byte >boss_map0, >boss_map1
 
 boss_on:	.byte 0
 boss_row:	.byte 0
@@ -348,8 +490,20 @@ boss_color:	.byte 7
 boss_flash:	.byte 0
 boss_t:		.byte 0
 boss_fire:	.byte 0
-boss_shots:	.byte 0
+boss_x:		.byte 0
+boss_dir:	.byte 1
 boss_spawn:	.byte 0
 boss_eye:	.byte 0
 boss_kind:	.byte 3
 bd_r:		.byte 0
+bd_lo:		.byte 0
+bd_hi:		.byte 0
+bd_lo2:		.byte 0
+bd_hi2:		.byte 0
+bd_ptr:		.word 0
+laser_state:	.byte 0
+laser_time:	.byte 0
+laser_col:	.byte 0
+laser_ch:	.byte 0
+laser_c:	.byte 0
+ld_r:		.byte 0

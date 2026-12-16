@@ -447,6 +447,7 @@ player_hit: {
 !:
 	lsr power                       // lose half of the power
 	jsr ebullets_clear
+	jsr laser_off
 	ldx #0
 next:
 	lda sprite_state,x

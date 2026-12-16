@@ -534,6 +534,7 @@ game_reset: {
 	sta stage_done
 	sta boss_hp
 	sta boss_on
+	sta laser_state
 	sta nspawn
 	sta nspawn+1
 	lda #3
