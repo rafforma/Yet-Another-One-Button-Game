@@ -47,6 +47,9 @@ lowers it: dodge it by turning. Losing a life halves the level.
 
 ## Build
 Requires Java, [KickAssembler](http://theweb.dk/KickAssembler/) and (optionally) VICE / exomizer.
+Exomizer on Linux: build it from the sources in the official zip
+(`cd exomizer-3.1.1/src && make exomizer`, keep the file dates with `cp -a`
+or bison is needed) and put the binary in the PATH, e.g. `~/.local/bin`.
 
 ```
 make                      # build/yaobg.prg
