@@ -72,6 +72,16 @@
 	.for (var i=0;i<n;i++) ev(L, t+i*dt, m, x+pol)
 }
 
+// big character ships (bigships.asm): type 0 frigate (3x4, destroyed
+// whole), 1 bunker (3x4, armoured, two turrets), 2 cruiser (3x8, two
+// turrets and a core); col = playfield column of its left side (0..13)
+.const FRIGATE = 0
+.const BUNKER  = 1
+.const CRUISER = 2
+.macro p_ship(L, t, type, col, pol) {
+	ev(L, t, MODEL_SHIP0+type, lane(col)+pol)
+}
+
 .macro spawnAt(tm,spwid,posx,posy) {
 	.byte <(tm)
 	.byte >(tm)
@@ -99,10 +109,17 @@
 level_1_data: {
 	.var L = List()
 	.if (shortlevel) {
-		p_swoop(L, 50, 0, 3, 20, LIGHT)
+		p_ship(L, 30, FRIGATE, 2, LIGHT)
+		p_ship(L, 30, FRIGATE, 8, DARK)
+		p_ship(L, 250, CRUISER, 5, DARK)
 	} else {
-		p_swoop(L,   50, 0, 5, 18, LIGHT)
-		p_swoop(L,  300, 1, 5, 18, DARK)
+		p_ship(L,   30, FRIGATE, 2, LIGHT)      // side by side
+		p_ship(L,   30, FRIGATE, 9, DARK)
+		p_swoop(L,  150, 0, 5, 18, LIGHT)
+		p_ship(L,  300, BUNKER, 5, DARK)
+		p_swoop(L,  350, 1, 5, 18, DARK)
+		p_ship(L,  700, CRUISER, 1, LIGHT)
+		p_ship(L,  700, CRUISER, 10, DARK)
 		p_row(L,    550, MODEL_SKULL, List().add(2,5,8,11), LIGHT)
 		p_row(L,    650, MODEL_SKULL, List().add(3,6,9,12), DARK)
 		p_line(L,   800, MODEL_EYE, 1, 1, lane(6), LIGHT)

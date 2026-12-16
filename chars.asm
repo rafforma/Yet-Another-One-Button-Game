@@ -607,7 +607,8 @@ hit_loop:
 	jmp skip
 
 draw:
-	lda boss_on                     // entering a boss character: a hit
+	lda boss_on                     // entering a boss / big ship character
+	ora ships_on
 	beq plain
 	ldx bu_i
 	lda pb_hy,x
@@ -617,9 +618,25 @@ draw:
 	ldy pb_col,x
 	lda (zp_scr),y
 	tax
+	lda boss_on
+	beq ship
 	lda boss_flag,x
 	beq plain
 	jsr boss_hit
+	ldx bu_i
+	lda #0
+	sta pb_on,x
+	jmp skip
+ship:
+	lda ship_flag,x
+	beq plain
+	ldx bu_i
+	lda pb_col,x
+	sta sh_col
+	lda pb_hy,x
+	lsr
+	sta sh_row
+	jsr ship_hit
 	ldx bu_i
 	lda #0
 	sta pb_on,x

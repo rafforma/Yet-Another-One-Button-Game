@@ -290,24 +290,41 @@ done:
 	rts
 }
 
-// enemy X fires a bullet of its polarity straight down. Keeps X.
-enemy_shoot: {
-	lda #0                          // straight down
-	sta es_vl
-	sta es_vh
-go:                                 // with the speed in es_vl / es_vh
+/*
+	ENEMY FIRE. The *_xy routines shoot from (ea_x, ea_y) with polarity
+	es_pol, so that the turrets of the big ships can use them too; the
+	enemy_* ones take the position and polarity of sprite X. All keep X.
+*/
+enemy_origin: {
 	lda sprite_pol,x
 	sta es_pol
-	lda sprite_pos_y_lo,x
-	clc
-	adc #20
-	tay
 	lda sprite_pos_x_lo,x
 	clc
 	adc #10
-	jmp spawn_ebullet
+	sta ea_x
+	lda sprite_pos_y_lo,x
+	clc
+	adc #20
+	sta ea_y
+	rts
 }
-// A = fire code: 1 straight, 2 aimed, 3 fan of 3. Keeps X.
+enemy_shoot: {
+	jsr enemy_origin
+	jmp shoot_down
+}
+enemy_aim: {
+	jsr enemy_origin
+	jmp aim_xy
+}
+enemy_fan3: {
+	jsr enemy_origin
+	jmp fan3_xy
+}
+enemy_fan5: {
+	jsr enemy_origin
+	jmp fan5_xy
+}
+// A = fire code: 1 straight, 2 aimed, 3 fan of 3
 enemy_fire: {
 	cmp #2
 	bne !+
@@ -320,35 +337,39 @@ enemy_fire: {
 	jmp enemy_shoot
 }
 
+shoot_down: {
+	lda #0
+	sta es_vl
+	sta es_vh
+}
+shoot_xy: {
+	lda ea_x
+	ldy ea_y
+	jmp spawn_ebullet
+}
+
 /*
 	AIMED SHOT: bullets fall 4 pixels a frame, so the x speed is
 	4 * dx / dy pixels a frame (8.8), dx clamped to dy (45 degrees).
 	q = |dx| * 256 / dy by shift and subtract, speed = q * 4.
 */
-enemy_aim: {
-	jmp start
-straight:                           // too close or below: straight down
-	ldx ea_save
-	jmp enemy_shoot
-start:
-	stx ea_save
+aim_xy: {
 	ldy playerid
-	lda sprite_pos_y_lo,y           // dy = ship y - (enemy y + 20)
+	lda sprite_pos_y_lo,y           // dy = ship y - origin y
 	sec
-	sbc sprite_pos_y_lo,x
-	bcc straight                    // ship above the enemy
-	sbc #20
-	bcc straight
+	sbc ea_y
+	bcc straight                    // ship above
 	cmp #8
-	bcc straight
+	bcs !+
+straight:
+	jmp shoot_down                  // too close: straight down
+!:
 	sta ea_dy
-	lda sprite_pos_x_lo,y           // dx = (ship x + 8) - (enemy x + 10)
+	lda sprite_pos_x_lo,y           // dx = (ship x + 8) - origin x
 	clc
 	adc #8
 	sec
-	sbc sprite_pos_x_lo,x
-	sec
-	sbc #10
+	sbc ea_x
 	sta ea_neg                      // sign in bit 7
 	bpl !+
 	eor #$ff
@@ -390,7 +411,7 @@ next:
 	asl es_vl
 	rol es_vh
 	lda ea_neg
-	bpl shoot
+	bpl !+
 	lda #0                          // negative: 0 - speed
 	sec
 	sbc es_vl
@@ -398,28 +419,28 @@ next:
 	lda #0
 	sbc es_vh
 	sta es_vh
-shoot:
-	ldx ea_save
-	jmp enemy_shoot.go
+!:
+	jmp shoot_xy
 }
-ea_save:	.byte 0
+ea_x:	.byte 0
+ea_y:	.byte 0
 ea_dy:	.byte 0
 ea_neg:	.byte 0
 ea_rem:	.byte 0
 ea_q:	.byte 0
 
-// fans: n bullets with the x speeds of the table (8.8). Keep X.
-enemy_fan3: {
+// fans: n bullets with the x speeds of the table (8.8)
+fan3_xy: {
 	ldy #0
 	lda #3
-	jmp enemy_fan
+	jmp fan_xy
 }
-enemy_fan5: {
+fan5_xy: {
 	ldy #3
 	lda #5
-	jmp enemy_fan
+	jmp fan_xy
 }
-enemy_fan: {
+fan_xy: {
 	sta ef_n
 	sty ef_i
 loop:
@@ -428,7 +449,7 @@ loop:
 	sta es_vl
 	lda fan_vh,y
 	sta es_vh
-	jsr enemy_shoot.go
+	jsr shoot_xy
 	inc ef_i
 	dec ef_n
 	bne loop
@@ -675,10 +696,17 @@ dmg:	.byte 1                         // damage of the bullet that hit
 	Player touched an enemy or an enemy bullet: lose a life, blow up every
 	normal enemy and remove enemy bullets. The boss survives.
 */
+.const INVULN_TIME = 75
 player_hit: {
 .if (cmdLineVars.containsKey("god")) {  // test flag :god=1: invulnerable
 	rts
 }
+	lda invuln                      // just hit: invulnerable for a while
+	beq !+
+	rts
+!:
+	lda #INVULN_TIME
+	sta invuln
 	stx hit_savex
 	lda #SFX_HIT
 	jsr sfx_play
@@ -701,7 +729,7 @@ next:
 	bne skip
 	lda sprite_model_id,x
 	cmp #MODEL_BOSS_TL
-	bcs skip
+	beq skip
 	lda sprite_anim_id,x
 	cmp #ANIM_DIE
 	beq skip
@@ -716,6 +744,7 @@ skip:
 }
 hit_savex:
 	.byte 0
+invuln:	.byte 0
 
 /*
 	PLAYER (arcade prototype): the joystick moves in 8 directions, the gun
@@ -773,6 +802,14 @@ no_l:
 !:
 	lda pol                         // colour of the polarity
 	jsr pol_colour
+	ldx invuln                      // invulnerable: blinks
+	beq !+
+	dec invuln
+	txa
+	and #4
+	beq !+
+	lda tm+6                        // background colour: invisible
+!:
 	sta sprite_color,y
 
 	lda joy                         // button: new press switches polarity
@@ -1068,6 +1105,17 @@ check:
 spawn:
 	ldy #2
 	lda ($04),y
+	cmp #MODEL_SHIP0                // big ship: 16 + type
+	bcc !+
+	sbc #MODEL_SHIP0
+	pha
+	ldy #3
+	lda ($04),y
+	tax
+	pla
+	jsr ship_spawn
+	jmp advance
+!:
 	cmp #MODEL_BOSS_TL
 	bne normal
 	lda boss_on                     // the character boss: one at a time

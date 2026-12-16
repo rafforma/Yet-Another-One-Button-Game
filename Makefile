@@ -17,7 +17,7 @@ EXO     ?= exomizer
 SRC  = game.asm
 PRG  = yaobg.prg
 VER := $(shell cat VERSION)
-DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin panels.asm
+DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin panels.asm ships.asm ships_phases.asm
 OUT  = build
 
 all: $(OUT)/$(PRG)
@@ -31,6 +31,9 @@ sprites_hires.bin hud_font.asm: tools/make_sprites.py
 
 panels.asm: tools/make_panels.py tools/boss_art.py
 	python3 tools/make_panels.py --preview
+
+ships.asm ships_phases.asm: tools/make_ships.py panels.asm
+	python3 tools/make_ships.py --preview
 
 # "make run boss" = "make boss": run starts only the boss build then;
 # "make run release" starts the latest release without making a new one

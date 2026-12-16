@@ -7,6 +7,13 @@
 > fire straight, aimed (at the ship, up to 45 degrees) and fan shots (3 or 5
 > bullets). Enemies and pickups leave at the bottom. Test flag `:god=1`: the
 > ship can't be hit.
+> Big character ships (`bigships.asm`, `tools/make_ships.py`) scroll down one
+> pixel every 2 frames: the 8 shifted phases are precomputed (at $9000) and
+> copied into reserved characters (the boss's ones). Types: frigate 3x4
+> (destroyed whole), bunker 3x4 (armoured, two turrets), cruiser 3x8 (two
+> turrets and a core). Turrets fire and can be destroyed; when every core is
+> gone the ship explodes; the hull stops bullets. Several can come down side
+> by side.
 
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.

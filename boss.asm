@@ -23,6 +23,8 @@
 .var BS_DIE   = 3
 
 boss_start: {
+	jsr ships_clear                 // the big ships use the boss characters:
+	jsr panel_chars                 // put them back
 	lda #BS_ENTER
 	sta boss_on
 	lda #BOSS_TOP-BOSS_H

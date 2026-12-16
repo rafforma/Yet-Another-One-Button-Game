@@ -53,6 +53,7 @@ BasicUpstart2(main)
 .var MODEL_BOSS_TL=7                // timeline marker of the character boss
 .var MODEL_SWOOP_L=8                // arcade: curved path from the left
 .var MODEL_SWOOP_R=9                // and its mirror from the right
+.var MODEL_SHIP0=16                 // timeline markers: big ships 16 + type
 .var MODEL_PDOWN=11
 .var MODEL_HUD_L=12
 .var MODEL_HUD_R=13
@@ -178,7 +179,8 @@ sprupdateflag:
 #import "panels.asm"
 #import "chars.asm"
 #import "theme.asm"
-#import "boss.asm"
+#import "boss.asm"
+#import "bigships.asm"
 #import "hof.asm"
 
 vblank: {
@@ -460,6 +462,7 @@ flashdone:
 	jsr bullets_update
 	jsr ebullets_update
 	jsr boss_update
+	jsr ships_update
 	jsr msg_update
 	jsr draw_power
 	
@@ -587,7 +590,9 @@ game_reset: {
 	sta pdown_ctr
 	lda #30
 	sta heart_ctr
+	jsr ships_clear
 	lda #0                          // arcade: polarity, absorb, chain
+	sta invuln
 	sta pol
 	sta absorbed
 	sta chain_n
@@ -2419,6 +2424,5 @@ backdrop:
 
 *=backdrop+1025 virtual
 
-
-
-
+* = SHIP_PHASES "Ship phases"     // RAM the VIC doesn't use in bank 2
+#import "ships_phases.asm"
