@@ -595,6 +595,24 @@ hit_loop:
 	jmp skip
 
 draw:
+	lda boss_on                     // entering a boss character: a hit
+	beq plain
+	ldx bu_i
+	lda pb_hy,x
+	lsr
+	setRow()
+	ldx bu_i
+	ldy pb_col,x
+	lda (zp_scr),y
+	tax
+	lda boss_flag,x
+	beq plain
+	jsr boss_hit
+	ldx bu_i
+	lda #0
+	sta pb_on,x
+	jmp skip
+plain:
 	ldx bu_i
 	lda #1
 	sta pp_mode

@@ -21,7 +21,7 @@ $(OUT)/game.prg: $(DEPS)
 sprites_hires.bin hud_font.asm: tools/make_sprites.py
 	python3 tools/make_sprites.py --preview
 
-panels.asm: tools/make_panels.py
+panels.asm: tools/make_panels.py tools/boss_art.py
 	python3 tools/make_panels.py --preview
 
 run: $(OUT)/game.prg

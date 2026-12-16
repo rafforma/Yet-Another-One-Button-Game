@@ -174,6 +174,7 @@ sprupdateflag:
 #import "levels.asm"
 #import "panels.asm"
 #import "chars.asm"
+#import "boss.asm"
 #import "hof.asm"
 
 vblank: {
@@ -440,6 +441,7 @@ flashdone:
 	jsr stars_update
 	jsr bullets_update
 	jsr ebullets_update
+	jsr boss_update
 	jsr msg_update
 	jsr draw_power
 	
@@ -531,6 +533,7 @@ game_reset: {
 	sta hit_flash
 	sta stage_done
 	sta boss_hp
+	sta boss_on
 	sta nspawn
 	sta nspawn+1
 	lda #3
@@ -576,6 +579,9 @@ game_reset: {
 	jsr draw_room
 	jsr draw_walls
 	jsr draw_power
+	.if (cmdLineVars.containsKey("bossnow")) {
+		jsr boss_start                  // test: the boss right away
+	}
 	jmp wait_release
 }
 

@@ -70,7 +70,7 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // BAT
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // BEETLE
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // EYE
-	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_boss,  C_SPARK)  // BOSS TL
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS (char boss: timeline marker only)
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS TR
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BL
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BR
@@ -86,7 +86,7 @@ game_sprite_anim_die:
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
-	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_boss,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
@@ -102,7 +102,7 @@ game_sprite_anim_walk:
 	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    6, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BEETLE0, F_BEETLE1+1, 8, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EYE0,    F_EYE1+1,    8, cb_enemy, C_SPR)
-	modelDef(TYPE_ENEMY,  F_BOSS_TL,   F_BOSS_TL,   1, cb_boss, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BOSS_TL,   F_BOSS_TL,   1, cb_none, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+1, F_BOSS_TL+1, 1, cb_none, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+2, F_BOSS_TL+2, 1, cb_none, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+3, F_BOSS_TL+3, 1, cb_none, C_SPR)
@@ -331,14 +331,25 @@ tp_left:
 // A = model, X = object whose position is used. Keeps X.
 spawn_item: {
 	stx si_save
+	pha
+	lda sprite_pos_x_lo,x
+	sta si_x
+	lda sprite_pos_y_lo,x
+	sta si_y
+	pla
+	jmp spawn_item_xy.go
+}
+// A = model at si_x, si_y. Keeps X.
+spawn_item_xy: {
+	stx si_save
+go:
 	jsr model_alloc
 	cmp #$ff
 	beq out
 	tax
-	ldy si_save
-	lda sprite_pos_x_lo,y
+	lda si_x
 	sta sprite_pos_x_lo,x
-	lda sprite_pos_y_lo,y
+	lda si_y
 	sta sprite_pos_y_lo,x
 	lda #150                        // seconds on the ground before vanishing
 	sta sprite_timeout,x
@@ -347,6 +358,8 @@ out:
 	rts
 }
 si_save:	.byte 0
+si_x:		.byte 0
+si_y:		.byte 0
 
 // A = BCD points
 add_score: {
@@ -365,9 +378,6 @@ add_score: {
 	A bullet hit enemy X. Keeps X.
 */
 enemy_damage: {
-	lda sprite_model_id,x
-	cmp #MODEL_BOSS_TL
-	bcs boss
 	lda sprite_hp,x
 	sec
 	sbc dmg
@@ -413,179 +423,12 @@ coin:
 done:
 	rts
 
-boss:
-	stx ed_save
-	lda boss_hp
-	sec
-	sbc dmg
-	beq boss_dead
-	bcc boss_dead
-	sta boss_hp
-	.for (var i=0;i<4;i++) {
-		ldy boss_ids+i
-		lda #3
-		sta sprite_flash,y
-	}
-	lda #SFX_CLINK
-	jsr sfx_play
-	ldx ed_save
-	rts
-boss_dead:
-	lda #0
-	sta boss_hp                     // no boss alive: the waves go on
-	.for (var i=0;i<4;i++) {
-		ldx boss_ids+i
-		lda #ANIM_DIE
-		jsr model_set_anim
-	}
-	lda #SFX_BOSS_DIE
-	jsr sfx_play
-	lda #$50
-	jsr add_score
-	ldx boss_ids+2
-	lda #MODEL_POWER
-	jsr spawn_item
-	ldx boss_ids+3
-	lda #MODEL_POWER
-	jsr spawn_item
-	ldx boss_ids+0
-	lda #MODEL_HEART
-	jsr spawn_item
-	ldx ed_save
-	rts
+
 }
 ed_save:	.byte 0
 dmg:	.byte 1                         // damage of the bullet that hit
 
-/*
-	BOSS: four sprites (2x2) moving together. The top-left part drives the
-	others by setting the same direction on all of them.
-*/
-// X = top-left part, just allocated. There are always 3 free sprites
-// (game_put_enemy waits for them).
-spawn_boss_parts: {
-	stx boss_ids
-	.for (var p=1;p<4;p++) {
-		lda #MODEL_BOSS_TL+p
-		jsr model_alloc
-		sta boss_ids+p
-		ldy boss_ids
-		lda sprite_pos_x_lo,y
-		.if ((p & 1) != 0) {
-			clc
-			adc #24
-		}
-		sta sprite_pos_x_lo,x
-		lda sprite_pos_y_lo,y
-		.if (p >= 2) {
-			clc
-			adc #21
-		}
-		sta sprite_pos_y_lo,x
-	}
-	lda boss_count                  // 20, 30, 40, 50 hits
-	cmp #3
-	bcc !+
-	lda #3
-!:
-	tax
-	lda boss_hp_table,x
-	sta boss_hp
-	inc boss_count
-	lda #SFX_BOSS
-	jsr sfx_play
-	lda #0
-	sta boss_phase
-	sta boss_timer
-	sta boss_side
-	ldx boss_ids
-	rts
-}
-boss_hp_table:
-	.byte 20,30,40,50
 
-cb_boss: {
-	lda sprite_anim_id,x
-	cmp #ANIM_WALK
-	beq walk
-	lda #0
-	sta boss_dx
-	sta boss_dy
-	jmp boss_set_dir
-walk:
-	lda boss_phase
-	bne patrol
-	lda #0                          // phase 0: come down
-	sta boss_dx
-	lda #1
-	sta boss_dy
-	lda sprite_pos_y_lo,x
-	cmp #66
-	bcc !+
-	inc boss_phase
-	lda #1
-	sta boss_dx
-	lda #0
-	sta boss_dy
-!:
-	jmp boss_set_dir
-
-patrol:
-	lda sprite_pos_x_lo,x           // phase 1: left/right and shoot
-	cmp #PLAY_MIN_X+2
-	bcs !+
-	lda #1
-	sta boss_dx
-!:
-	lda sprite_pos_x_lo,x
-	cmp #PLAY_MAX_X-24-2
-	bcc !+
-	lda #-1
-	sta boss_dx
-!:
-	jsr boss_set_dir
-	inc boss_timer
-	lda boss_timer
-	cmp boss_rate
-	bcc done
-	lda #0
-	sta boss_timer
-	lda boss_side
-	eor #1
-	sta boss_side
-	lda sprite_pos_y_lo,x
-	clc
-	adc #36
-	tay
-	lda boss_side
-	beq left
-	lda sprite_pos_x_lo,x
-	clc
-	adc #34
-	jmp spawn_ebullet
-left:
-	lda sprite_pos_x_lo,x
-	clc
-	adc #10
-	jmp spawn_ebullet
-done:
-	rts
-}
-
-// apply boss_dx/boss_dy to all four parts. Keeps X.
-boss_set_dir: {
-	stx bs_save
-	.for (var i=0;i<4;i++) {
-		ldx boss_ids+i
-		lda boss_dx
-		sta sprite_dir_x,x
-		lda boss_dy
-		sta sprite_dir_y,x
-	}
-	ldx bs_save
-	rts
-}
-bs_save:	.byte 0
 
 /*
 	Player touched an enemy or an enemy bullet: lose a life, blow up every
@@ -873,13 +716,12 @@ spawn:
 	ldy #2
 	lda ($04),y
 	cmp #MODEL_BOSS_TL
-	bne !+
-	jsr count_active                // the boss needs 4 sprites
-	cmp #max_sprites-6
-	bcs leave
-	ldy #2
-	lda ($04),y
-!:
+	bne normal
+	lda boss_on                     // the character boss: one at a time
+	bne leave
+	jsr boss_start
+	jmp advance
+normal:
 	jsr model_alloc
 	cmp #$ff
 	beq leave
@@ -891,12 +733,7 @@ spawn:
 	lda ($04),y
 	sta sprite_pos_y_lo,x
 
-	ldy #2
-	lda ($04),y
-	cmp #MODEL_BOSS_TL
-	bne !+
-	jsr spawn_boss_parts
-!:
+advance:
 	lda game_idx_lo
 	clc
 	adc #5
@@ -933,13 +770,7 @@ time_frac:	.byte 0
 speed_frac:	.byte 0
 level_idx:	.byte 0
 
-boss_ids:	.byte 0,0,0,0
 boss_hp:	.byte 0
-boss_phase:	.byte 0
-boss_timer:	.byte 0
-boss_side:	.byte 0
-boss_dx:	.byte 0
-boss_dy:	.byte 0
 boss_count:	.byte 0
 coin_ctr:	.byte 7
 pdown_ctr:	.byte 3
