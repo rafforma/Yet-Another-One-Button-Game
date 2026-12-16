@@ -169,6 +169,7 @@ sprupdateflag:
 #import "models.asm"
 #import "levels.asm"
 #import "chars.asm"
+#import "hof.asm"
 
 vblank: {
 
@@ -185,7 +186,7 @@ L2:
 
 
 // Test builds only: java -jar KickAss.jar game.asm :autoplay=1 [:levels=1]
-// simulates the button (held 40 of every 64 frames).
+// simulates the button: in every 128 frames a 40 frame hold and a short tap.
 .var AUTOPLAY = cmdLineVars.containsKey("autoplay")
 .var START_MODE = cmdLineVars.containsKey("levels") ? 1 : 0
 .var START_POWER = cmdLineVars.containsKey("startpower") ? cmdLineVars.get("startpower").asNumber() : 0
@@ -193,10 +194,17 @@ getjoy: {
 .if (AUTOPLAY) {
 	inc autoc
 	lda autoc
-	and #63
+	and #127
 	cmp #40
+	bcc on
+	cmp #64
+	bcc off
+	cmp #69
+	bcc on
+off:
 	lda #0
-	bcs !+
+	jmp !+
+on:
 	lda #$10
 !:
 	sta joy
@@ -447,7 +455,9 @@ flashdone:
 	one button: tap = change mode, hold = start
 */
 .var HOLD_FRAMES = 32
+.var ATTRACT_FRAMES = 400
 title_screen: {
+redraw:
 	lda #0
 	sta $d015
 	lda #BG
@@ -462,14 +472,32 @@ title_screen: {
 	jsr wait_release
 	lda #0
 	sta hold
+	sta idle
+	sta idle+1
 loop:
 	jsr vblank
 	jsr stars_update
 	jsr draw_mode
+	inc idle                        // nobody playing: show the hall of fame
+	bne !+
+	inc idle+1
+!:
+	lda idle+1
+	cmp #>ATTRACT_FRAMES
+	bcc !+
+	lda idle
+	cmp #<ATTRACT_FRAMES
+	bcc !+
+	jsr attract
+	jmp redraw
+!:
 	jsr getjoy
 	lda joy
 	and #$10
 	beq released
+	lda #0
+	sta idle
+	sta idle+1
 	inc hold
 	lda hold
 	cmp #HOLD_FRAMES
@@ -817,9 +845,9 @@ pcol:
 }
 
 .macro showHi(mode,addr) {
-	lda hiscore_hi+mode
+	lda hof_hi+mode*HOF_N           // best of the hall of fame
 	sta hi_show
-	lda hiscore_lo+mode
+	lda hof_lo+mode*HOF_N
 	sta hi_show+1
 	printhex(addr,hi_show)
 }
@@ -901,40 +929,46 @@ game_over_screen: {
 	
 	printhex(bank+$0400+11*40+18,score);
 	
-	// high score for the current mode
-	lda #0
-	sta newrec
-	ldx game_mode
-	lda score
-	cmp hiscore_hi,x
-	bcc nonew
-	bne isnew
-	lda score+1
-	cmp hiscore_lo,x
-	bcc nonew
-	beq nonew
-isnew:
-	lda score
-	sta hiscore_hi,x
-	lda score+1
-	sta hiscore_lo,x
-	inc newrec
-nonew:
-	lda hiscore_hi,x
+	// best score of this mode, and our place in the hall of fame
+	lda game_mode
+	jsr hof_base
+	lda hof_hi,x
 	sta hi_show
-	lda hiscore_lo,x
+	lda hof_lo,x
 	sta hi_show+1
 	printhex(bank+$0400+16*40+18,hi_show);
 	
-	lda newrec
-	beq !+
+	jsr find_rank
+	sta hr
+	beq record
+	cmp #HOF_N
+	bcs !+
+	print(top5_txt)
+	jmp !+
+record:
 	print(newrec_txt)
 !:
 	jsr wait_release
 	jsr wait_press
 	jsr wait_release
+	
+	lda hr                          // in the top 5: enter your name
+	cmp #HOF_N
+	bcs done
+	jsr name_entry
+	jsr hof_insert
+	lda game_mode
+	sta hm
+	lda hr
+	sta hh
+	lda #0
+	sta hto
+	jsr show_hof
+done:
 	rts
 }
+hr:	.byte 0
+idle:	.word 0
 
 calc_raster: {
 
@@ -2197,6 +2231,9 @@ banner_clear_txt:
 newrec_txt:
 	scrText(18,14,7,"NEW RECORD!")
 	.word $ffff
+top5_txt:
+	scrText(18,13,7,"HALL OF FAME!")
+	.word $ffff
 
 
 level_1:
@@ -2480,10 +2517,6 @@ stage:                              // BCD
 	.byte 1
 stage_done:
 	.byte 0
-hiscore_hi:                         // BCD, indexed by game_mode
-	.byte 0,0
-hiscore_lo:
-	.byte 0,0
 hi_show:
 	.word 0
 newrec:

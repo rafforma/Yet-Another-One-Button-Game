@@ -7,6 +7,8 @@ shoot the falling skulls and don't run into the ones that have landed.
 ## Controls
 One button: joystick fire (port 2 or 1) or SPACE.
 On the title screen **tap** to switch mode (Endless / Levels), **hold** to start.
+Leave the title alone for a few seconds to see the **hall of fame** (top 5 per mode).
+Made the top 5? Enter your 3 letters arcade style: **hold** to scroll A-Z, **tap** to confirm.
 
 - **Endless**: the waves never stop, play for the high score. Each round is faster.
 - **Levels**: 6 hand-made stages, a boss every 3rd; then they loop, faster.
@@ -20,6 +22,7 @@ and sometimes a **heart** (extra life).
 - `models.asm` – objects (player, enemies, pickups, boss) and their behaviour
 - `levels.asm` – level scripting macros and the 6 levels + endless timeline
 - `sfx.asm` – SID sound effects (all 3 voices, no music): edit the `sfxDef` table
+- `hof.asm` – hall of fame tables, name entry, attract mode
 - `chars.asm` – custom charset: character bullets, stars, walls, power bar, messages
 - `tools/make_sprites.py` – the hires sprites as editable ASCII art → `sprites_hires.bin`
   (`make sprites_hires.bin`, preview in `build/sprites_preview.png`)
@@ -35,6 +38,6 @@ make KICKASS=/path/KickAss.jar   # if KickAss.jar lives elsewhere
 ```
 
 Test builds with a simulated button (for unattended runs in VICE):
-`java -jar KickAss.jar game.asm :autoplay=1 [:levels=1] [:shortlevel=1] [:startpower=N]`
+`java -jar KickAss.jar game.asm :autoplay=1 [:levels=1] [:shortlevel=1] [:startpower=N] [:lowhof=1]`
 
 `old/` holds earlier experimental versions of the source, kept for reference.
