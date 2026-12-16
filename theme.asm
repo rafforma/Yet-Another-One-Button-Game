@@ -42,9 +42,9 @@ set_theme: {
 	lda tm+BG
 	sta $d020
 	sta $d021
-	lda tm+PANEL_D022
+	lda tm+12
 	sta $d022
-	lda tm+PANEL_D023
+	lda tm+15
 	sta $d023
 	rts
 }

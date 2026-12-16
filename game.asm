@@ -53,9 +53,9 @@ BasicUpstart2(main)
 .var MODEL_BOSS_TL=7                // timeline marker of the character boss
 .var MODEL_SWOOP_L=8                // arcade: curved path from the left
 .var MODEL_SWOOP_R=9                // and its mirror from the right
-.var MODEL_TURRET=10                // big ships: turret and core sprites
+.var MODEL_TURRET=10                // turret and core sprites (on the map, later)
 .var MODEL_CORE=15
-.var MODEL_SHIP0=16                 // timeline markers: big ships 16 + type
+.var MODEL_SECTION0=24            // timeline markers: 24 + map section
 .var MODEL_PDOWN=11
 .var MODEL_HUD_L=12
 .var MODEL_HUD_R=13
@@ -177,12 +177,11 @@ sprupdateflag:
 	.byte 0
 #import "sfx.asm"
 #import "models.asm"
+#import "tiles.asm"
 #import "levels.asm"
-#import "panels.asm"
 #import "chars.asm"
 #import "theme.asm"
-#import "boss.asm"
-#import "bigships.asm"
+#import "scroll.asm"
 #import "hof.asm"
 
 vblank: {
@@ -280,7 +279,7 @@ initraster:  {
 	sta $d01a	
 	sta $d01a
 	
-	lda #27                     //High bit of interrupt position = 0
+	lda d011f                   //fine scroll of this frame, raster bit 8 = 0
 	sta $d011
 	
 	lda #IRQ1LINE               //Line where next IRQ happens
@@ -343,6 +342,8 @@ brkirq:
 irq1: {
 
 	saveregs()
+	lda d011v                       // the fine scroll for this frame
+	sta d011f
 	jsr sfx_update
 		
 		
@@ -373,7 +374,6 @@ irq1_d015value:
 	//lda #swid
 	lda sprite_w_image_id,x
 	sta $87F8+hwid
-	sta $b3F8+hwid
 	lda sprite_w_color,x
 	sta $d027+hwid
 }
@@ -387,6 +387,8 @@ irq1_d015value:
 	
 }*/
 main: {
+	lda #$36                        // no BASIC: RAM at $a000-$bfff
+	sta $01
 	lda tm+BG
 	sta 53280
 	sta 53281
@@ -463,11 +465,10 @@ flashdone:
 	jsr stars_update
 	jsr bullets_update
 	jsr ebullets_update
-	jsr boss_update
-	jsr ships_update
+	jsr scroll_update
 	jsr msg_update
 	jsr draw_power
-	jsr ships_sync                  // big ships: flip in the lower border
+	jsr scroll_sync                 // playfield: the move in the lower border
 	
 .if (flagpause) {
 	lda pause
@@ -484,6 +485,7 @@ flashdone:
 .var ATTRACT_FRAMES = 400
 .var HOLD_START = 25                // frames held to start the game
 title_screen: {
+	jsr scroll_reset
 redraw:
 	lda #0
 	sta $d015
@@ -556,6 +558,7 @@ t_hold:	.byte 0
 	NEW GAME
 */
 game_reset: {
+	jsr scroll_reset
 	lda #0
 	sta $d015
 	sta msg_timer
@@ -578,7 +581,6 @@ game_reset: {
 	sta stage_done
 	sta boss_hp
 	sta boss_on
-	sta laser_state
 	sta nspawn
 	sta nspawn+1
 	lda #3
@@ -593,7 +595,6 @@ game_reset: {
 	sta pdown_ctr
 	lda #30
 	sta heart_ctr
-	jsr ships_clear
 	lda #0                          // arcade: polarity, absorb, chain
 	sta invuln
 	sta pol
@@ -634,9 +635,6 @@ game_reset: {
 	jsr draw_room
 	jsr draw_walls
 	jsr draw_power
-	.if (cmdLineVars.containsKey("bossnow")) {
-		jsr boss_start                  // test: the boss right away
-	}
 	jmp wait_release
 }
 
@@ -1090,7 +1088,7 @@ hw_draw_sprite:{
 	//printhex(bank+$0400,rast_flag_1)
 	
 	
-	lda #27                     //High bit of interrupt position = 0
+	lda d011f                   //fine scroll of this frame, raster bit 8 = 0
 	sta $d011
 	
 	lda sprite_w_list+8
@@ -1115,7 +1113,7 @@ normal:
 	
 }
 		
-	lda #27                     //High bit of interrupt position = 0
+	lda d011f                   //fine scroll of this frame, raster bit 8 = 0
 	sta $d011
 	
 	ldy rast_flag_1		
@@ -1142,7 +1140,7 @@ normal2round:
 	
 }
 		
-	lda #27                     //High bit of interrupt position = 0
+	lda d011f                   //fine scroll of this frame, raster bit 8 = 0
 	sta $d011
 	
 	ldy rast_flag_1		
@@ -1261,7 +1259,7 @@ leave:
 	//lda #0
 	//sta $d020
 }	
-	lda #27                     //High bit of interrupt position = 0
+	lda d011f                   //fine scroll of this frame, raster bit 8 = 0
 	sta $d011
 	lda #IRQ1LINE
 	sta $d012
@@ -2427,5 +2425,4 @@ backdrop:
 
 *=backdrop+1025 virtual
 
-* = SHIP_PHASES "Ship phases"     // RAM the VIC doesn't use in bank 2
-#import "ships_phases.asm"
+#import "scroll_move.asm"

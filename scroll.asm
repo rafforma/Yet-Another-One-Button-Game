@@ -1,0 +1,295 @@
+/*
+	SCROLLING PLAYFIELD: the screen scrolls down (fine scroll in $d011)
+	only while a map section (tools/make_tiles.py: super tiles of 4 x 4
+	characters) has to come into view; then it goes on until the section
+	has left the screen and stops, aligned to the characters.
+
+	FINE: yfine = $d011 bits 0-2 (3 = at rest). The main loop sets d011v;
+	IRQ1 latches it into d011f at the top of the frame and every raster IRQ
+	writes d011f, so the scroll never changes in the middle of a frame.
+	COARSE: when yfine goes 7 -> 0 the playfield (rows 2-24, columns of the
+	playfield, screen and colour RAM) moves one row down in the lower
+	border (scroll_sync, unrolled code at $b000 / $c000) and the new top
+	row comes from a buffer filled before (nr_chr / nr_col). The bullets are
+	taken off the screen before the move (they are drawn again at their
+	place), the stars move with it (star_at follows).
+
+	The map is read from the bottom up: the first row to come in at the
+	top is the last row of the section.
+*/
+// (tiles.asm: imported by game.asm before levels.asm)
+
+.var SCR_TOP    = 2                 // first row that scrolls (0-1: power bar)
+.var SCR_SPEED  = 128               // 256ths of a pixel a frame
+.var SCR_TAIL   = 25-SCR_TOP        // empty rows after a section: out of view
+.var zp_src     = $f7               // map row being read
+.var zp_dst     = $f9               // codes of a super tile
+
+yfine:	.byte 3
+d011v:	.byte $1b                      // $d011 for the next frame
+d011f:	.byte $1b                      // $d011 of this frame (all the IRQs)
+sc_on:	.byte 0
+sc_acc:	.byte 0
+sc_rows:	.byte 0                    // character rows of the section still to come
+sc_tail:	.byte 0                    // empty rows still to come
+sc_k:	.byte 0                        // character row inside the super tile (3..0)
+sc_lo:	.byte 0                        // map row being read
+sc_hi:	.byte 0
+sc_coarse:	.byte 0                    // a move waits for the lower border
+nr_chr:	.fill 16, 32                   // the next top row
+nr_col:	.fill 16, 0
+
+scroll_reset: {
+	lda #0
+	sta sc_on
+	sta sc_coarse
+	lda #3
+	sta yfine
+	lda #$1b
+	sta d011v
+	rts
+}
+
+// copy the tile characters into the charset
+tiles_init: {
+	ldx #0
+next:
+	lda tile_char_codes,x           // destination = CHARSET + code*8
+	sta ti_dst
+	lda #0
+	asl ti_dst
+	rol
+	asl ti_dst
+	rol
+	asl ti_dst
+	rol
+	clc
+	adc #>CHARSET
+	sta ti_dst+1
+	txa                             // source = tile_char_data + x*8
+	sta ti_src
+	lda #0
+	asl ti_src
+	rol
+	asl ti_src
+	rol
+	asl ti_src
+	rol
+	clc
+	adc #>tile_char_data
+	sta ti_src+1
+	lda ti_src
+	clc
+	adc #<tile_char_data
+	sta ti_src
+	bcc !+
+	inc ti_src+1
+!:
+	ldy #7
+!:
+	lda ti_src:$ffff,y
+	sta ti_dst:$ffff,y
+	dey
+	bpl !-
+	inx
+	cpx #TILE_CHARS
+	bne next
+	rts
+}
+
+/*
+	A = section: start scrolling it into view (ignored while another one
+	is still scrolling)
+*/
+scroll_start: {
+	ldy sc_on
+	bne out
+	tay
+	lda section_lo,y                // last row: lo + (rows-1)*4
+	sta sc_lo
+	lda section_hi,y
+	sta sc_hi
+	lda section_rows,y
+	sta sc_rows
+	sec
+	sbc #1
+	asl
+	asl
+	clc
+	adc sc_lo
+	sta sc_lo
+	bcc !+
+	inc sc_hi
+!:
+	asl sc_rows                     // in character rows
+	asl sc_rows
+	lda #3
+	sta sc_k
+	lda #SCR_TAIL
+	sta sc_tail
+	lda #1
+	sta sc_on
+out:
+	rts
+}
+
+/*
+	Every frame: one pixel every 256/SCR_SPEED frames. When the fine scroll
+	wraps, the next row is prepared and the move is left to scroll_sync.
+*/
+scroll_update: {
+	lda sc_on
+	beq out
+	lda sc_coarse                   // the last move not done yet
+	bne out
+	lda sc_acc
+	clc
+	adc #SCR_SPEED
+	sta sc_acc
+	bcc out
+	lda yfine
+	clc
+	adc #1
+	and #7
+	sta yfine
+	bne fine
+	jsr next_row                    // 7 -> 0: one row down
+	jsr bullets_hide
+	jsr ebullets_hide
+	inc sc_coarse
+	rts
+fine:
+	ora #$18
+	sta d011v
+	cmp #$18+3                      // at rest again, all out: stop
+	bne out
+	lda sc_rows
+	ora sc_tail
+	bne out
+	sta sc_on
+out:
+	rts
+}
+
+// the next top row into nr_chr / nr_col: from the map, or empty
+next_row: {
+	lda sc_rows
+	bne map
+	ldx #15
+	lda #32
+!:
+	sta nr_chr,x
+	dex
+	bpl !-
+	dec sc_tail
+	jmp star
+map:
+	lda sc_lo
+	sta zp_src
+	lda sc_hi
+	sta zp_src+1
+	ldx #0                          // column
+tile:
+	txa                             // super tile of this column
+	lsr
+	lsr
+	tay
+	lda (zp_src),y
+	tay
+	lda st_ptr_lo,y
+	sta zp_dst
+	lda st_ptr_hi,y
+	sta zp_dst+1
+	lda st_colour,y
+	tay
+	lda tm,y
+	sta nr_tmp
+	lda sc_k                        // codes of row k: k*4 .. k*4+3
+	asl
+	asl
+	tay
+	.for (var c=0;c<4;c++) {
+		lda (zp_dst),y
+		sta nr_chr+c,x
+		lda nr_tmp
+		sta nr_col+c,x
+		.if (c<3) iny
+	}
+	txa
+	clc
+	adc #4
+	tax
+	cpx #16
+	bne tile
+	dec sc_rows
+	dec sc_k                        // next row of the super tile, upwards
+	bpl star
+	lda #3
+	sta sc_k
+	lda sc_lo
+	sec
+	sbc #4
+	sta sc_lo
+	bcs star
+	dec sc_hi
+star:
+	rts
+}
+nr_tmp:	.byte 0
+
+/*
+	End of the main loop: a move waits for the lower border, then the
+	playfield goes one row down with the fine scroll back to 0.
+*/
+scroll_sync: {
+	lda sc_coarse
+	bne wait
+	rts
+wait:
+	lda $d011
+	bmi now
+	lda $d012
+	cmp #250
+	bcc wait
+now:
+	lda #$18                        // fine scroll 0, at once and for the
+	sta d011v                       // frames to come
+	sta d011f
+	sta $d011
+	jsr shift_rows
+	lda #0
+	sta sc_coarse
+	ldx #24                         // the stars follow
+!:
+	lda star_at-1,x
+	sta star_at,x
+	lda star_kind-1,x
+	sta star_kind,x
+	dex
+	cpx #SCR_TOP
+	bne !-
+	lda #$ff                        // a new star in the new row, perhaps
+	sta star_at+SCR_TOP
+	jsr rand8
+	cmp #154
+	bcs out
+	jsr rand8
+	and #15
+	tay
+	lda nr_chr,y
+	cmp #32
+	bne out
+	tya
+	clc
+	adc #COL_LEFT
+	sta star_at+SCR_TOP
+	jsr rand8
+	and #3
+	sta star_kind+SCR_TOP
+	ldx #SCR_TOP
+	stx st_rep
+	jmp stars_repair
+out:
+	rts
+}
+

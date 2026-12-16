@@ -7,16 +7,13 @@
 > fire straight, aimed (at the ship, up to 45 degrees) and fan shots (3 or 5
 > bullets). Enemies and pickups leave at the bottom. Test flag `:god=1`: the
 > ship can't be hit.
-> Big character ships (`bigships.asm`, `tools/make_ships.py`) scroll down one
-> pixel every 2 frames: the 8 shifted phases are precomputed (at $9000) and
-> copied into reserved characters (the boss's ones) of the hidden charset
-> ($a000 / $a800); $d018 flips in the lower border, no tearing. The hull is
-> background: no collisions, bullets fly over it. Turrets and cores are
-> sprites fixed to the ship: they fire, get hit and touch the player. Types:
-> frigate 3x4 (an armed core: destroyed whole), bunker 3x4 (two turrets, can't
-> be destroyed), cruiser 3x8 (two turrets and a core). A destroyed part leaves
-> black cells; when every core is gone the ship explodes. Several can come
-> down side by side.
+> Branch `scroll-engine`: no side panels, no character boss (bosses will be
+> sprites). The playfield scrolls (`scroll.asm`: fine scroll in $d011, the
+> coarse move unrolled at $b000/$c000) only while a map section has to come
+> into view, then stops aligned. Sections are built from 4x4-character super
+> tiles (`tools/make_tiles.py`, hand-made test data for now: an editor will
+> follow); timeline event `p_section(L, t, n)`. Stars are fixed cells with
+> animated characters and scroll with the playfield.
 
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.

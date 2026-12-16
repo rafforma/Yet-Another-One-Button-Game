@@ -75,12 +75,12 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS (char boss: timeline marker only)
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SWOOP L
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SWOOP R
-	modelDef(TYPE_ENEMY,  F_TURRET0, F_TURRET0,   1, cb_part,  C_SPR)    // TURRET (big ships)
+	modelDef(TYPE_ENEMY,  F_TURRET0, F_TURRET0,   1, cb_none,  C_SPR)    // TURRET (big ships)
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN0,    1, cb_item,  C_PDOWN)  // POWER DOWN
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)    // HUD LIVES
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)    // HUD SCORE
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)    // HUD LEVEL
-	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0,     1, cb_part,  C_SPR)    // CORE (big ships)
+	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0,     1, cb_none,  C_SPR)    // CORE (big ships)
 
 game_sprite_anim_die:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
@@ -93,12 +93,12 @@ game_sprite_anim_die:
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
-	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_part,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_none,  C_SPR)
 	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
-	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_part,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_none,  C_SPR)
 
 game_sprite_anim_walk:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP1+1,   3, cb_none,  C_SPR)
@@ -111,12 +111,12 @@ game_sprite_anim_walk:
 	modelDef(TYPE_ENEMY,  F_SKULL0,  F_SKULL0,    1, cb_none,  C_SPR)    // (boss marker)
 	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    5, cb_enemy, C_SPR)    // SWOOP L
 	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    5, cb_enemy, C_SPR)    // SWOOP R
-	modelDef(TYPE_ENEMY,  F_TURRET0, F_TURRET0+2, 6, cb_part,  C_SPR)    // TURRET
+	modelDef(TYPE_ENEMY,  F_TURRET0, F_TURRET0+2, 6, cb_none,  C_SPR)    // TURRET
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN1+1,  8, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
-	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0+2,   8, cb_part,  C_SPR)    // CORE
+	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0+2,   8, cb_none,  C_SPR)    // CORE
 
 //                PLY SKL POW HRT BAT BTL EYE BOS SWL SWR TUR PDN HUD HUD HUD COR
 model_hp:       // (turrets and cores: hp from the ship's part table)
@@ -723,7 +723,6 @@ player_hit: {
 !:
 	lsr power                       // lose half of the power
 	jsr ebullets_clear
-	jsr laser_off
 	ldx #0
 next:
 	lda sprite_state,x
@@ -1113,22 +1112,14 @@ check:
 spawn:
 	ldy #2
 	lda ($04),y
-	cmp #MODEL_SHIP0                // big ship: 16 + type
+	cmp #MODEL_SECTION0             // map section: scroll it into view
 	bcc !+
-	sbc #MODEL_SHIP0
-	pha
-	ldy #3
-	lda ($04),y
-	tax
-	pla
-	jsr ship_spawn
+	sbc #MODEL_SECTION0
+	jsr scroll_start
 	jmp advance
 !:
-	cmp #MODEL_BOSS_TL
-	bne normal
-	lda boss_on                     // the character boss: one at a time
-	bne leave
-	jsr boss_start
+	cmp #MODEL_BOSS_TL              // (the character boss is gone: the
+	bne normal                      // sprite bosses will come here)
 	jmp advance
 normal:
 	jsr model_alloc
@@ -1180,6 +1171,7 @@ speed_frac:	.byte 0
 level_idx:	.byte 0
 
 boss_hp:	.byte 0
+boss_on:	.byte 0                    // (the sprite bosses will set it)
 boss_count:	.byte 0
 coin_ctr:	.byte 7
 pdown_ctr:	.byte 3

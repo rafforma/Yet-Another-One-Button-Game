@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""
+Background tiles for the scrolling playfield (scroll.asm).
+
+A super tile is 4 x 4 characters (32 x 32 pixels). The playfield is 16
+columns wide: a map row is 4 super tiles. The characters are cut from the
+drawings and shared (a character used twice is stored once); code 32 (space)
+is the empty character. Colour: one per super tile (every character of it).
+
+For now the data is hand-made here (the editor comes later): a lattice
+tower with plates on its sides.
+
+Writes tiles.asm:
+	tile_char_codes / tile_char_data   characters to copy into the charset
+	st_chars        16 codes per super tile (row by row)
+	st_colour       theme colour (tm index, 0-7) per super tile
+	section_<n>     map rows, top to bottom, 4 super tiles each
+	section tables  start / number of rows
+
+Usage: make_tiles.py [--preview]   (preview into build/tiles_preview.png)
+"""
+import os
+import sys
+
+from PIL import Image, ImageDraw
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+FREE = [c for c in range(0x40, 0xe0) if c != 0xa0 and not (0xc0 <= c <= 0xc7)]
+
+
+def canvas():
+    im = Image.new("1", (32, 32), 0)
+    return im, ImageDraw.Draw(im)
+
+
+def empty():
+    return canvas()[0]
+
+
+def lattice():
+    """a piece of girder: two beams, a cross brace"""
+    im, d = canvas()
+    d.rectangle([0, 0, 3, 31], outline=1)
+    d.rectangle([28, 0, 31, 31], outline=1)
+    d.line([4, 0, 27, 0], fill=1)
+    d.line([4, 2, 27, 2], fill=1)
+    d.line([4, 2, 27, 31], fill=1)
+    d.line([27, 2, 4, 31], fill=1)
+    return im
+
+
+def lattice_l():
+    """left half of the tower: beam on the left only, braces to the middle"""
+    im, d = canvas()
+    d.rectangle([0, 0, 3, 31], outline=1)
+    d.line([4, 0, 31, 0], fill=1)
+    d.line([4, 2, 31, 2], fill=1)
+    d.line([4, 2, 31, 31], fill=1)
+    d.line([31, 2, 4, 31], fill=1)
+    for y in range(4, 32, 8):                       # bolts on the outside
+        d.point([(-1 + 0, y)], fill=1)
+    return im
+
+
+def lattice_r():
+    return lattice_l().transpose(Image.FLIP_LEFT_RIGHT)
+
+
+def plate_l():
+    """riveted plate on an arm, left of the tower"""
+    im, d = canvas()
+    d.rectangle([2, 4, 27, 27], outline=1)
+    d.rectangle([4, 6, 25, 25], outline=1)
+    d.line([28, 14, 31, 14], fill=1)                # the arm
+    d.line([28, 17, 31, 17], fill=1)
+    for x, y in ((7, 9), (22, 9), (7, 22), (22, 22)):
+        d.rectangle([x - 1, y - 1, x, y], fill=1)
+    return im
+
+
+def plate_r():
+    return plate_l().transpose(Image.FLIP_LEFT_RIGHT)
+
+
+def cap_top_l():
+    im, d = canvas()
+    d.polygon([(0, 31), (0, 20), (12, 8), (31, 8), (31, 31)], outline=1)
+    d.line([4, 31, 4, 21], fill=1)
+    d.line([4, 21, 14, 12], fill=1)
+    d.line([14, 12, 31, 12], fill=1)
+    return im
+
+
+def cap_top_r():
+    return cap_top_l().transpose(Image.FLIP_LEFT_RIGHT)
+
+
+def cap_bot_l():
+    return cap_top_l().transpose(Image.FLIP_TOP_BOTTOM)
+
+
+def cap_bot_r():
+    return cap_top_r().transpose(Image.FLIP_TOP_BOTTOM)
+
+
+# super tiles: (name, drawing, colour = tm index 0-7)
+LATTICE, PLATE = 3, 5
+SUPER = [
+    ("empty", empty, 0),
+    ("lattice_l", lattice_l, LATTICE),
+    ("lattice_r", lattice_r, LATTICE),
+    ("plate_l", plate_l, PLATE),
+    ("plate_r", plate_r, PLATE),
+    ("cap_top_l", cap_top_l, LATTICE),
+    ("cap_top_r", cap_top_r, LATTICE),
+    ("cap_bot_l", cap_bot_l, LATTICE),
+    ("cap_bot_r", cap_bot_r, LATTICE),
+]
+S = {name: i for i, (name, _, _) in enumerate(SUPER)}
+
+# map sections, top to bottom, 4 super tiles a row
+TOWER = [
+    ["empty", "cap_top_l", "cap_top_r", "empty"],
+    ["plate_l", "lattice_l", "lattice_r", "empty"],
+    ["empty", "lattice_l", "lattice_r", "plate_r"],
+    ["plate_l", "lattice_l", "lattice_r", "empty"],
+    ["empty", "lattice_l", "lattice_r", "empty"],
+    ["plate_l", "lattice_l", "lattice_r", "plate_r"],
+    ["empty", "lattice_l", "lattice_r", "empty"],
+    ["empty", "lattice_l", "lattice_r", "plate_r"],
+    ["plate_l", "lattice_l", "lattice_r", "empty"],
+    ["empty", "cap_bot_l", "cap_bot_r", "empty"],
+]
+SECTIONS = [("tower", TOWER)]
+
+
+def cells(im):
+    """the 16 characters of a 32x32 drawing, row by row (8 bytes each)"""
+    out = []
+    for cy in range(4):
+        for cx in range(4):
+            out.append(bytes(
+                sum(im.getpixel((cx * 8 + x, cy * 8 + y)) << (7 - x) for x in range(8))
+                for y in range(8)))
+    return out
+
+
+def main():
+    codes = {bytes(8): 32}                          # empty: the space
+    chars = []
+    st_chars = []
+    for name, draw, _ in SUPER:
+        row = []
+        for data in cells(draw()):
+            if data not in codes:
+                assert len(chars) < len(FREE), "out of free characters"
+                codes[data] = FREE[len(chars)]
+                chars.append((FREE[len(chars)], data))
+            row.append(codes[data])
+        st_chars.append(row)
+
+    out = ["// generated by tools/make_tiles.py: background tiles (scroll.asm)",
+           f".var TILE_CHARS = {len(chars)}",
+           f".var SUPER_TILES = {len(SUPER)}",
+           "tile_char_codes:",
+           "\t.byte " + ",".join(f"${c:02x}" for c, _ in chars),
+           "tile_char_data:"]
+    out += ["\t.byte " + ",".join(f"${b:02x}" for b in data) for _, data in chars]
+    out.append("st_chars:       // 16 codes per super tile, row by row")
+    for (name, _, _), row in zip(SUPER, st_chars):
+        out.append("\t.byte " + ",".join(f"${c:02x}" for c in row) + f"   // {name}")
+    out.append("st_ptr_lo:\t.byte " + ",".join(f"<(st_chars+{i * 16})" for i in range(len(SUPER))))
+    out.append("st_ptr_hi:\t.byte " + ",".join(f">(st_chars+{i * 16})" for i in range(len(SUPER))))
+    out.append("st_colour:      // tm index")
+    out.append("\t.byte " + ",".join(str(c) for _, _, c in SUPER))
+    for name, rows in SECTIONS:
+        out.append(f"section_{name}:   // top to bottom")
+        out += ["\t.byte " + ",".join(str(S[t]) for t in r) for r in rows]
+    out.append("section_lo:\t.byte " + ",".join(f"<section_{n}" for n, _ in SECTIONS))
+    out.append("section_hi:\t.byte " + ",".join(f">section_{n}" for n, _ in SECTIONS))
+    out.append("section_rows:\t.byte " + ",".join(str(len(r)) for _, r in SECTIONS))
+    for i, (n, _) in enumerate(SECTIONS):
+        out.append(f".var SECTION_{n.upper()} = {i}")
+    with open(os.path.join(ROOT, "tiles.asm"), "w") as f:
+        f.write("\n".join(out) + "\n")
+    print(f"{len(SUPER)} super tiles, {len(chars)} characters of {len(FREE)}")
+
+    if "--preview" in sys.argv:
+        for name, rows in SECTIONS:
+            im = Image.new("RGB", (128, 32 * len(rows)), (64, 64, 200))
+            for y, r in enumerate(rows):
+                for x, t in enumerate(r):
+                    _, draw, _ = SUPER[S[t]]
+                    tile = draw().convert("L").point(lambda v: 255 if v else 0)
+                    im.paste((255, 255, 255), (x * 32, y * 32), tile)
+            im = im.resize((im.width * 3, im.height * 3), Image.NEAREST)
+            im.save(os.path.join(ROOT, "build", f"tiles_{name}_preview.png"))
+
+
+main()
