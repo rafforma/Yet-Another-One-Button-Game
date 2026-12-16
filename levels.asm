@@ -65,6 +65,9 @@
 .var shortlevel = cmdLineVars.containsKey("shortlevel")   // test builds only
 
 /*
+	The game is endless: level n uses pattern (n-1) mod 6 and the
+	difficulty table in models.asm. A boss every 3rd level.
+
 	LEVEL 1 - skulls only, learn to shoot and turn
 */
 level_1_data: {
@@ -171,23 +174,3 @@ level_table_lo:
 level_table_hi:
 	.byte >level_1_data, >level_2_data, >level_3_data, >level_4_data, >level_5_data, >level_6_data
 
-/*
-	ENDLESS - new enemy types join in, spawns get closer, boss at the end.
-	When it ends it starts again, faster.
-*/
-endless_timeline: {
-	.var L = List()
-	.var t = 100
-	.var n = shortlevel ? 10 : 250
-	.for (var i=0;i<n;i++) {
-		.var r = rand(100)
-		.var m = MODEL_SKULL
-		.if (i >= 30 && r < 25) .eval m = MODEL_BAT
-		.if (i >= 70 && r >= 25 && r < 37) .eval m = MODEL_BEETLE
-		.if (i >= 120 && r >= 37 && r < 45) .eval m = MODEL_EYE
-		ev(L, t, m, lane(rand(14)))
-		.eval t = t + max(22, 60 - floor(i/4))
-	}
-	w_boss(L, t + 150)
-	emitLevel(L)
-}

@@ -1,6 +1,6 @@
 /*
 	HALL OF FAME
-	top 5 per mode, 3 letter names, arcade style.
+	top 5, 3 letter names, arcade style.
 
 	Name entry with one button:
 	  HOLD = letters scroll A..Z   TAP = confirm the letter
@@ -13,28 +13,20 @@
 .var SCROLL_RATE = 7                 // frames per letter while holding
 
 .encoding "screencode_upper"
-// index = mode*5 + rank
 hof_names:
-	.text "C64SIDVICCIAPLA"          // endless
-	.text "C64SIDVICCIAPLA"          // levels
+	.text "C64SIDVICCIAPLA"
 .var LOWHOF = cmdLineVars.containsKey("lowhof")     // test builds: easy to enter
 hof_hi:
-	.if (LOWHOF) .fill 10, 0
-	else .byte $03,$02,$01,$01,$00, $03,$02,$01,$01,$00
+	.if (LOWHOF) .fill 5, 0
+	else .byte $03,$02,$01,$01,$00
 hof_lo:
-	.if (LOWHOF) .byte $05,$04,$03,$02,$01, $05,$04,$03,$02,$01
-	else .byte $00,$00,$50,$00,$50, $00,$00,$50,$00,$50
+	.if (LOWHOF) .byte $05,$04,$03,$02,$01
+	else .byte $00,$00,$50,$00,$50
 hof_name_off:
-	.fill HOF_N*2, i*3
+	.fill HOF_N, i*3
 
 hof_title_txt:
 	scrText(3,14,7,"HALL OF FAME")
-	.word $ffff
-hof_endless_txt:
-	scrText(5,16,1,"ENDLESS")
-	.word $ffff
-hof_levels_txt:
-	scrText(5,17,1,"LEVELS")
 	.word $ffff
 hof_press_txt:
 	scrText(21,14,15,"PRESS BUTTON")
@@ -46,21 +38,14 @@ entry_txt:
 	scrText(18,14,15,"TAP:  OK")
 	.word $ffff
 
-// A = mode -> X = mode*5
+// A = mode -> X = first entry (one table now: always 0)
 hof_base: {
-	sta hb_t
-	asl
-	asl
-	clc
-	adc hb_t
-	tax
+	ldx #0
 	rts
 }
-hb_t:	.byte 0
 
-// rank of the current score in game_mode's table: A = 0..4, or 5 if not in
+// rank of the current score: A = 0..4, or 5 if not in the table
 find_rank: {
-	lda game_mode
 	jsr hof_base
 	ldy #0
 next:
@@ -82,9 +67,8 @@ found:
 	rts
 }
 
-// put the score and name_buf at rank hr of game_mode's table
+// put the score and name_buf at rank hr
 hof_insert: {
-	lda game_mode
 	jsr hof_base
 	stx hi_base
 	txa                             // X = last entry of this mode
@@ -179,20 +163,13 @@ pb_l:	.byte 0
 pc:	.byte 1
 
 /*
-	Show the table of mode hm. hh = rank to flash ($ff none).
+	Show the table. hh = rank to flash ($ff none).
 	hto = frames before giving up (0 = wait for the button).
 	Returns carry set if the button was pressed.
 */
 show_hof: {
 	jsr clear_field
 	print(hof_title_txt)
-	lda hm
-	bne lv
-	print(hof_endless_txt)
-	jmp rows
-lv:
-	print(hof_levels_txt)
-rows:
 	lda hto
 	bne !+
 	print(hof_press_txt)
@@ -219,7 +196,6 @@ pressed:
 	sec
 	rts
 }
-hm:	.byte 0
 hh:	.byte $ff
 hto:	.byte 0
 sh_frame:	.byte 0
@@ -257,8 +233,7 @@ setc:
 	sta (zp_scr),y
 	lda pc
 	sta (zp_col),y
-	lda hm                          // name
-	jsr hof_base
+	jsr hof_base                    // name
 	txa
 	clc
 	adc dr_r
@@ -425,21 +400,11 @@ flash_col: {
 	rts
 }
 
-// title screen attract: both tables, carry set if interrupted
+// title screen attract: the table, carry set if interrupted
 attract: {
-	lda #0
-	sta hm
 	lda #$ff
 	sta hh
 	lda #250
 	sta hto
-	jsr show_hof
-	bcs out
-	lda #1
-	sta hm
-	lda #250
-	sta hto
-	jsr show_hof
-out:
-	rts
+	jmp show_hof
 }

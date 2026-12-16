@@ -189,7 +189,6 @@ L2:
 // Test builds only: java -jar KickAss.jar game.asm :autoplay=1 [:levels=1]
 // simulates the button: in every 128 frames a 40 frame hold and a short tap.
 .var AUTOPLAY = cmdLineVars.containsKey("autoplay")
-.var START_MODE = cmdLineVars.containsKey("levels") ? 1 : 0
 .var START_POWER = cmdLineVars.containsKey("startpower") ? cmdLineVars.get("startpower").asNumber() : 0
 getjoy: {
 .if (AUTOPLAY) {
@@ -452,10 +451,9 @@ flashdone:
 }
 
 /*
-	TITLE SCREEN
-	one button: tap = change mode, hold = start
+	TITLE SCREEN: press the button to play.
+	After a while without input the hall of fame is shown.
 */
-.var HOLD_FRAMES = 32
 .var ATTRACT_FRAMES = 400
 title_screen: {
 redraw:
@@ -467,23 +465,29 @@ redraw:
 	jsr stars_init
 	jsr draw_walls
 	print(title_txt)
-	showHi(0,bank+$0400+22*40+23)
-	showHi(1,bank+$0400+23*40+23)
+	showHi(0,bank+$0400+22*40+22)
 	
 	jsr wait_release
 	lda #0
-	sta hold
 	sta idle
 	sta idle+1
 loop:
 	jsr vblank
 	jsr stars_update
-	jsr draw_mode
-	inc idle                        // nobody playing: show the hall of fame
+	inc idle                        // blink "PRESS BUTTON"
+	lda idle
+	and #16
+	beq !+
+	lda #1
+	.byte $2c                       // bit abs: skip the next lda
+!:
+	lda #14
+	.for (var k=0;k<12;k++) sta $d800+15*40+14+k
+	lda idle
 	bne !+
 	inc idle+1
 !:
-	lda idle+1
+	lda idle+1                      // nobody playing: show the hall of fame
 	cmp #>ATTRACT_FRAMES
 	bcc !+
 	lda idle
@@ -495,86 +499,10 @@ loop:
 	jsr getjoy
 	lda joy
 	and #$10
-	beq released
-	lda #0
-	sta idle
-	sta idle+1
-	inc hold
-	lda hold
-	cmp #HOLD_FRAMES
-	bcc loop
-	jsr draw_mode                   // show the full bar
+	beq loop
 	lda #SFX_START
 	jsr sfx_play
-	jsr wait_release
-	rts
-released:
-	lda hold
-	beq loop
-	lda #0
-	sta hold
-	lda game_mode
-	eor #1
-	sta game_mode
-	lda #SFX_TAP
-	jsr sfx_play
-	jmp loop
-}
-
-draw_mode: {
-	lda game_mode
-	bne m1
-	lda #$3e                        // '>'
-	sta bank+$0400+11*40+15
-	lda #32
-	sta bank+$0400+13*40+15
-	lda #1
-	sta c_end
-	lda #14
-	sta c_lev
-	jmp colors
-m1:
-	lda #32
-	sta bank+$0400+11*40+15
-	lda #$3e
-	sta bank+$0400+13*40+15
-	lda #14
-	sta c_end
-	lda #1
-	sta c_lev
-colors:
-	lda #1
-	sta $d800+11*40+15
-	sta $d800+13*40+15
-	ldx #6
-!:
-	lda c_end
-	sta $d800+11*40+17,x
-	lda c_lev
-	sta $d800+13*40+17,x
-	dex
-	bpl !-
-	
-	lda hold                        // hold progress bar, 8 cells
-	lsr
-	lsr
-	sta tmpw
-	ldx #0
-bar:
-	cpx tmpw
-	bcs empty
-	lda #$a0                        // solid block
-	jmp put
-empty:
-	lda #$64                        // thin line
-put:
-	sta bank+$0400+16*40+16,x
-	lda #7
-	sta $d800+16*40+16,x
-	inx
-	cpx #8
-	bne bar
-	rts
+	jmp wait_release
 }
 
 /*
@@ -609,7 +537,7 @@ game_reset: {
 	sta stage
 	lda #0
 	sta level_idx
-	sta loop_count
+	sta level_n
 	sta boss_count
 	lda #7
 	sta coin_ctr
@@ -617,7 +545,7 @@ game_reset: {
 	sta pdown_ctr
 	lda #30
 	sta heart_ctr
-	jsr set_speed
+	jsr set_difficulty
 	jsr start_timeline
 	
 	ldy #0	
@@ -648,13 +576,8 @@ game_reset: {
 	jsr draw_room
 	jsr draw_walls
 	jsr draw_hud
+	jsr draw_power
 	
-	lda game_mode
-	bne levels
-	print(hud_endless_txt)
-	jsr wait_release
-	rts
-levels:
 	print(hud_stage_txt)
 	jsr wait_release
 	jsr stage_banner
@@ -688,14 +611,14 @@ next_stage: {
 	cld
 	printbcd2(bank+$0400+11*40+31,stage)
 	
-	inc level_idx                   // after the last level: start over, faster
+	inc level_n                     // harder every level
+	jsr set_difficulty
+	inc level_idx                   // wave patterns repeat after the last one
 	lda level_idx
 	cmp #NUM_LEVELS
 	bcc !+
 	lda #0
 	sta level_idx
-	inc loop_count
-	jsr set_speed
 !:
 	jsr start_timeline
 	jmp stage_banner
@@ -932,8 +855,7 @@ game_over_screen: {
 	
 	printhex(bank+$0400+11*40+18,score);
 	
-	// best score of this mode, and our place in the hall of fame
-	lda game_mode
+	// best score, and our place in the hall of fame
 	jsr hof_base
 	lda hof_hi,x
 	sta hi_show
@@ -960,8 +882,6 @@ record:
 	bcs done
 	jsr name_entry
 	jsr hof_insert
-	lda game_mode
-	sta hm
 	lda hr
 	sta hh
 	lda #0
@@ -2204,26 +2124,18 @@ title_txt:
 	scrText(3,14,7,"YET ANOTHER")
 	scrText(5,15,1,"ONE BUTTON")
 	scrText(6,18,1,"GAME")
-	scrText(11,17,1,"ENDLESS")
-	scrText(13,17,1,"LEVELS")
-	scrText(18,15,15,"TAP: MODE")
-	scrText(19,14,15,"HOLD: START")
-	scrText(22,12,15,"HI ENDLESS 0000")
-	scrText(23,12,15,"HI LEVELS  0000")
-	.word $ffff
-hud_endless_txt:
-	scrText(10,31,15,"MODE")
-	scrText(11,31,1,"ENDLESS")
+	scrText(15,14,1,"PRESS BUTTON")
+	scrText(22,13,15,"HI SCORE 0000")
 	.word $ffff
 hud_stage_txt:
-	scrText(10,31,15,"STAGE")
+	scrText(10,31,15,"LEVEL")
 	scrText(11,31,1,"01")
 	.word $ffff
 banner_stage_txt:
-	scrText(11,16,7,"STAGE 01")
+	scrText(11,16,7,"LEVEL 01")
 	.word $ffff
 banner_clear_txt:
-	scrText(11,14,7,"STAGE CLEAR")
+	scrText(11,14,7,"LEVEL CLEAR")
 	.word $ffff
 newrec_txt:
 	scrText(18,14,7,"NEW RECORD!")
@@ -2508,8 +2420,6 @@ lives:
 	.byte 3
 hit_flash:
 	.byte 0
-game_mode:                          // 0 = endless, 1 = levels
-	.byte START_MODE
 stage:                              // BCD
 	.byte 1
 stage_done:
@@ -2518,14 +2428,7 @@ hi_show:
 	.word 0
 newrec:
 	.byte 0
-hold:
-	.byte 0
-tmpw:
-	.byte 0
-c_end:
-	.byte 0
-c_lev:
-	.byte 0
+
 nspawn:
 	.word 0
 charset:

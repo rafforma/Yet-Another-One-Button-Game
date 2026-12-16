@@ -132,16 +132,16 @@ walk:
 	beq beetle
 	cmp #MODEL_EYE
 	beq eye
-	lda #2                          // skull
+	lda skull_vy                    // skull
 	sta sprite_dir_y,x
 	jmp ground
 beetle:
-	lda #1
+	lda slow_vy
 	sta sprite_dir_y,x
 	jmp ground
 
 bat:
-	lda #1
+	lda slow_vy
 	sta sprite_dir_y,x
 	lda sprite_dir_x,x
 	bne !+
@@ -180,7 +180,7 @@ eye:
 	sta sprite_dir_y,x
 	dec sprite_var,x
 	bne ground
-	lda #50
+	lda eye_rate
 	sta sprite_var,x
 	inc sprite_var2,x
 	lda sprite_pos_y_lo,x
@@ -535,7 +535,7 @@ patrol:
 	jsr boss_set_dir
 	inc boss_timer
 	lda boss_timer
-	cmp #36
+	cmp boss_rate
 	bcc done
 	lda #0
 	sta boss_timer
@@ -752,20 +752,11 @@ start_timeline: {
 	sta game_time_lo
 	sta time_frac
 	sta stage_done
-	lda game_mode
-	bne levels
-	lda #<endless_timeline
-	sta timeline_lo
-	lda #>endless_timeline
-	sta timeline_hi
-	jmp set
-levels:
 	ldx level_idx
 	lda level_table_lo,x
 	sta timeline_lo
 	lda level_table_hi,x
 	sta timeline_hi
-set:
 	lda timeline_lo
 	sta game_idx_lo
 	lda timeline_hi
@@ -773,19 +764,52 @@ set:
 	rts
 }
 
-// each loop through the levels (or the endless timeline) runs it faster
-set_speed: {
-	ldx loop_count
-	cpx #4
+/*
+	DIFFICULTY: everything depends on the level number (level_n, 0 = level 1).
+	From level 16 on it stays at the maximum.
+*/
+.var MAX_DIFF = 15
+set_difficulty: {
+	lda level_n
+	cmp #MAX_DIFF
 	bcc !+
-	ldx #4
+	lda #MAX_DIFF
 !:
-	lda speed_table,x
+	tax
+	lda diff_speed,x
 	sta speed_frac
+	lda diff_skull,x
+	sta skull_vy
+	lda diff_slow,x
+	sta slow_vy
+	lda diff_eye,x
+	sta eye_rate
+	lda diff_boss,x
+	sta boss_rate
+	lda diff_land,x
+	sta land_time
 	rts
 }
-speed_table:
-	.byte 0,64,128,192,255
+//  level:      1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16+
+diff_speed:     // extra timeline speed /256: waves get denser
+	.byte       0, 20, 40, 60, 80,100,120,140,160,180,200,215,230,240,250,255
+diff_skull:     // skull fall speed (pixels per frame)
+	.byte       2,  2,  2,  2,  2,  2,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3
+diff_slow:      // beetle and bat fall speed
+	.byte       1,  1,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  2,  2
+diff_eye:       // frames between eye shots
+	.byte      50, 48, 46, 44, 42, 40, 38, 36, 34, 32, 30, 28, 26, 24, 22, 20
+diff_boss:      // frames between boss shots
+	.byte      36, 36, 34, 34, 32, 30, 28, 26, 24, 22, 20, 20, 18, 18, 16, 16
+diff_land:      // frames a landed enemy blocks the way
+	.byte      40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96,100
+
+skull_vy:	.byte 2
+slow_vy:	.byte 1
+eye_rate:	.byte 50
+boss_rate:	.byte 36
+land_time:	.byte 40
+level_n:	.byte 0
 
 // A = sprites in use
 count_active: {
@@ -819,22 +843,9 @@ cont:
 	cmp #$ff
 	bne check
 
-	lda game_mode                   // end of the timeline
-	beq loop_timeline
-	lda #1                          // levels: wait for the last enemy
+	lda #1                          // end of the level: wait for the last enemy
 	sta stage_done
 	rts
-loop_timeline:
-	inc loop_count                  // endless: again, faster
-	jsr set_speed
-	lda #0
-	sta game_time_hi
-	sta game_time_lo
-	lda timeline_lo
-	sta game_idx_lo
-	lda timeline_hi
-	sta game_idx_hi
-	jmp cont
 
 check:
 	ldy #1
@@ -909,7 +920,6 @@ timeline_lo:	.byte 0
 timeline_hi:	.byte 0
 time_frac:	.byte 0
 speed_frac:	.byte 0
-loop_count:	.byte 0
 level_idx:	.byte 0
 
 boss_ids:	.byte 0,0,0,0
