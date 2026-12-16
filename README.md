@@ -4,7 +4,9 @@
 > absorbed (+1 point, every 12 a weapon level), the others kill you; enemies
 > of the other polarity take double damage; three kills of the same polarity
 > in a row make a CHAIN bonus. New enemy: swoopers on curved paths. Enemies
-> and pickups leave at the bottom.
+> fire straight, aimed (at the ship, up to 45 degrees) and fan shots (3 or 5
+> bullets). Enemies and pickups leave at the bottom. Test flag `:god=1`: the
+> ship can't be hit.
 
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.

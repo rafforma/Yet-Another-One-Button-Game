@@ -157,6 +157,14 @@ walk:
 beetle:
 	lda slow_vy
 	sta sprite_dir_y,x
+	lda sprite_var,x                // one fan of 3 halfway down
+	bne !+
+	lda sprite_pos_y_lo,x
+	cmp #110
+	bcc !+
+	inc sprite_var,x
+	jsr enemy_fan3
+!:
 	jmp ground
 
 bat:
@@ -197,7 +205,9 @@ swoop:
 	bne sw_run
 	ldy sprite_var,x
 	lda swoop_path,y
-	beq ground                      // end: keep going (out at the bottom)
+	bne !+
+	jmp ground                      // end: keep going (out at the bottom)
+!:
 	sta sprite_var2,x
 	lda swoop_path+1,y
 	sta sw_dx
@@ -213,9 +223,9 @@ swoop:
 	sta sprite_dir_x,x
 	lda swoop_path+2,y
 	sta sprite_dir_y,x
-	lda swoop_path+3,y
+	lda swoop_path+3,y              // 1 straight, 2 aimed, 3 fan of 3
 	beq !+
-	jsr enemy_shoot
+	jsr enemy_fire
 !:
 	lda sprite_var,x
 	clc
@@ -237,7 +247,13 @@ eye:
 	lda eye_rate
 	sta sprite_var,x
 	inc sprite_var2,x
-	jsr enemy_shoot
+	lda sprite_var2,x               // aimed, fan of 5, aimed
+	cmp #3
+	bne !+
+	jsr enemy_fan5
+	jmp ground
+!:
+	jsr enemy_aim
 	jmp ground
 eye_descend:
 	lda #2
@@ -276,6 +292,10 @@ done:
 
 // enemy X fires a bullet of its polarity straight down. Keeps X.
 enemy_shoot: {
+	lda #0                          // straight down
+	sta es_vl
+	sta es_vh
+go:                                 // with the speed in es_vl / es_vh
 	lda sprite_pol,x
 	sta es_pol
 	lda sprite_pos_y_lo,x
@@ -287,14 +307,147 @@ enemy_shoot: {
 	adc #10
 	jmp spawn_ebullet
 }
+// A = fire code: 1 straight, 2 aimed, 3 fan of 3. Keeps X.
+enemy_fire: {
+	cmp #2
+	bne !+
+	jmp enemy_aim
+!:
+	cmp #3
+	bne !+
+	jmp enemy_fan3
+!:
+	jmp enemy_shoot
+}
+
+/*
+	AIMED SHOT: bullets fall 4 pixels a frame, so the x speed is
+	4 * dx / dy pixels a frame (8.8), dx clamped to dy (45 degrees).
+	q = |dx| * 256 / dy by shift and subtract, speed = q * 4.
+*/
+enemy_aim: {
+	jmp start
+straight:                           // too close or below: straight down
+	ldx ea_save
+	jmp enemy_shoot
+start:
+	stx ea_save
+	ldy playerid
+	lda sprite_pos_y_lo,y           // dy = ship y - (enemy y + 20)
+	sec
+	sbc sprite_pos_y_lo,x
+	bcc straight                    // ship above the enemy
+	sbc #20
+	bcc straight
+	cmp #8
+	bcc straight
+	sta ea_dy
+	lda sprite_pos_x_lo,y           // dx = (ship x + 8) - (enemy x + 10)
+	clc
+	adc #8
+	sec
+	sbc sprite_pos_x_lo,x
+	sec
+	sbc #10
+	sta ea_neg                      // sign in bit 7
+	bpl !+
+	eor #$ff
+	clc
+	adc #1
+!:
+	cmp ea_dy                       // at most 45 degrees
+	bcc !+
+	lda ea_dy
+	sec
+	sbc #1
+!:
+	sta ea_rem
+	lda #0
+	sta ea_q
+	ldy #8
+div:
+	asl ea_q
+	asl ea_rem
+	bcs sub
+	lda ea_rem
+	cmp ea_dy
+	bcc next
+sub:
+	lda ea_rem
+	sec
+	sbc ea_dy
+	sta ea_rem
+	inc ea_q
+next:
+	dey
+	bne div
+	lda ea_q                        // speed = q * 4 (8.8)
+	asl
+	sta es_vl
+	lda #0
+	rol
+	sta es_vh
+	asl es_vl
+	rol es_vh
+	lda ea_neg
+	bpl shoot
+	lda #0                          // negative: 0 - speed
+	sec
+	sbc es_vl
+	sta es_vl
+	lda #0
+	sbc es_vh
+	sta es_vh
+shoot:
+	ldx ea_save
+	jmp enemy_shoot.go
+}
+ea_save:	.byte 0
+ea_dy:	.byte 0
+ea_neg:	.byte 0
+ea_rem:	.byte 0
+ea_q:	.byte 0
+
+// fans: n bullets with the x speeds of the table (8.8). Keep X.
+enemy_fan3: {
+	ldy #0
+	lda #3
+	jmp enemy_fan
+}
+enemy_fan5: {
+	ldy #3
+	lda #5
+	jmp enemy_fan
+}
+enemy_fan: {
+	sta ef_n
+	sty ef_i
+loop:
+	ldy ef_i
+	lda fan_vl,y
+	sta es_vl
+	lda fan_vh,y
+	sta es_vh
+	jsr enemy_shoot.go
+	inc ef_i
+	dec ef_n
+	bne loop
+	rts
+}
+ef_n:	.byte 0
+ef_i:	.byte 0
+.var FAN = List().add(-256, 0, 256, -384, -192, 0, 192, 384)   // 3, then 5
+fan_vl:	.fill FAN.size(), <FAN.get(i)
+fan_vh:	.fill FAN.size(), >FAN.get(i)
+
 sw_dx:	.byte 0
-swoop_path:     // frames, dx, dy, fire
+swoop_path:     // frames, dx, dy, fire (1 straight, 2 aimed, 3 fan)
 	.byte 20,  0, 2, 0
-	.byte 16,  1, 2, 1
+	.byte 16,  1, 2, 2
 	.byte 24,  2, 1, 0
-	.byte 16,  1, 0, 1
+	.byte 16,  1, 0, 3
 	.byte 10,  0, 1, 0
-	.byte 1, -1, 2, 1
+	.byte 1, -1, 2, 2
 	.byte 0
 
 // power capsule (+1 power, +5 points) and heart (+1 life, max 5) fall
@@ -523,6 +676,9 @@ dmg:	.byte 1                         // damage of the bullet that hit
 	normal enemy and remove enemy bullets. The boss survives.
 */
 player_hit: {
+.if (cmdLineVars.containsKey("god")) {  // test flag :god=1: invulnerable
+	rts
+}
 	stx hit_savex
 	lda #SFX_HIT
 	jsr sfx_play

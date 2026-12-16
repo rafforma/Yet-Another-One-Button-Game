@@ -408,11 +408,16 @@ star_spd:	.fill NSTARS,0
 	position: column + x offset (0..3, 2 pixels each) + y in half chars
 */
 .var NB = 14
+.var NEB = 20                       // enemy bullets
 bullets_reset: {
 	lda #0
 	ldx #NB-1
 !:
 	sta pb_on,x
+	dex
+	bpl !-
+	ldx #NEB-1
+!:
 	sta eb_on,x
 	dex
 	bpl !-
@@ -741,7 +746,7 @@ spawn_ebullet: {
 	lsr
 	lsr
 	sta es_hy
-	ldx #NB-1
+	ldx #NEB-1
 !:
 	lda eb_on,x
 	beq found
@@ -778,22 +783,33 @@ found:
 !:
 	lda es_pol
 	sta eb_pol,x
+	lda #$80                        // half a pixel: rounds the position
+	sta eb_fr,x
+	lda es_vl
+	sta eb_vl,x
+	lda es_vh
+	sta eb_vh,x
 	lda #1
 	sta eb_on,x
 	lda #SFX_ESHOT
 	jsr sfx_play
 out:
+	lda #0
+	sta es_vl
+	sta es_vh
 	ldx es_save
 	rts
 }
 es_save:	.byte 0
 es_pol:	.byte 0                         // polarity of the next enemy bullet
-eb_pol:	.fill NB, 0
+eb_pol:	.fill NEB, 0
+es_vl:	.byte 0                         // x speed of the next bullet (8.8),
+es_vh:	.byte 0                         // back to 0 after every spawn
 es_x:	.byte 0
 es_hy:	.byte 0
 
 ebullets_update: {
-	ldx #NB-1
+	ldx #NEB-1
 next:
 	stx bu_i
 	lda eb_on,x
@@ -811,10 +827,38 @@ next:
 	lda #32
 	sta (zp_scr),y
 !:
+	lda eb_vl,x                     // sideways (aimed / fan bullets)
+	ora eb_vh,x
+	beq vert
+	lda eb_fr,x
+	clc
+	adc eb_vl,x
+	sta eb_fr,x
+	lda eb_px,x
+	adc eb_vh,x
+	sta eb_px,x
+	cmp #COL_LEFT*8+24              // out of the playfield: gone
+	bcc gone
+	cmp #COL_RIGHT*8+24+4
+	bcs gone
+	sec                             // column and half-char offset
+	sbc #24
+	pha
+	lsr
+	lsr
+	lsr
+	sta eb_col,x
+	pla
+	and #4
+	lsr
+	lsr
+	sta eb_xo,x
+vert:
 	inc eb_hy,x
 	lda eb_hy,x
 	cmp #50
 	bcc !+
+gone:
 	lda #0
 	sta eb_on,x
 	jmp skip
@@ -891,7 +935,7 @@ eb_char: {
 ebullets_clear: {
 	stx ec_save
 	sty ec_savey
-	ldx #NB-1
+	ldx #NEB-1
 next:
 	lda eb_on,x
 	beq skip
@@ -918,11 +962,14 @@ skip:
 }
 ec_save:	.byte 0
 ec_savey:	.byte 0
-eb_on:	.fill NB,0
-eb_col:	.fill NB,0
-eb_xo:	.fill NB,0
-eb_hy:	.fill NB,0
-eb_px:	.fill NB,0
+eb_on:	.fill NEB,0
+eb_col:	.fill NEB,0
+eb_xo:	.fill NEB,0
+eb_hy:	.fill NEB,0
+eb_px:	.fill NEB,0
+eb_fr:	.fill NEB,0                     // x fraction
+eb_vl:	.fill NEB,0                     // x speed, 8.8 signed: fraction
+eb_vh:	.fill NEB,0                     //                      pixels
 
 /*
 	MESSAGES ("POWER-UP!") above the ship, and the power bar
