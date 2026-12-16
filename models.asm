@@ -500,14 +500,21 @@ update_player: {
 	lda #-2
 	sta sprite_dir_x,y
 
-check_press:
-	lda joy            
+check_press:                        // held: autofire, turn only on a new press
+	lda joy
 	and #$10
-	beq none
+	bne down
+	sta fire_down                   // released
+	rts
+down:
+	lda fire_down
+	sta fire_was
+	lda #1
+	sta fire_down
 	ldx power
 	lda pressed_time
 	cmp fire_delay,x
-	bcc none
+	bcc no_shot
 	lda #0
 	sta pressed_time
 
@@ -527,10 +534,12 @@ shot:
 	inx
 	dec ws_n
 	bne shot
-
-turn:
 	lda #SFX_SHOOT
 	jsr sfx_play
+
+no_shot:
+	lda fire_was                    // already held: no turn
+	bne none
 	ldy playerid
 	lda sprite_dir_x,y              // turn around
 	bmi !+
@@ -543,6 +552,8 @@ turn:
 none:
 	rts
 }
+fire_down:	.byte 0
+fire_was:	.byte 0
 
 /*
 	WEAPONS, one per power level (0..4):
