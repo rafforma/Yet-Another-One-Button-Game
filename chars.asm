@@ -7,9 +7,7 @@
 */
 .var BG          = 6                 // blue
 .var CHARSET     = bank+$2000
-.var SCR_TOP     = 2                 // first row of the scrolling playfield: rows
-                                    // 0-1 stay empty (the move ends with the top
-                                    // rows, the ones the beam meets first)
+.var SCR_TOP     = 0                 // first row of the scrolling playfield
 .var SCREEN      = bank+$0400
 .var COL_LEFT    = 12                // first / last playfield column
 .var COL_RIGHT   = 27
@@ -298,12 +296,14 @@ stars_init: {
 	sta star_kind,x
 next:
 	dex
-	cpx #SCR_TOP                    // rows 0-1: empty (above the scrolling
-	bcs !-                          // playfield)
-!:
-	lda #$ff
-	sta star_at,x
-	dex
+	.if (SCR_TOP>0) {
+		cpx #SCR_TOP                // rows above the scrolling playfield: empty
+		bcs !-
+	!:
+		lda #$ff
+		sta star_at,x
+		dex
+	}
 	bpl !-
 	ldx #3                          // the four glyphs: empty, dot on row 0
 !:
