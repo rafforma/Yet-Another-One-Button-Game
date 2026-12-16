@@ -29,6 +29,7 @@
 .var F_PDOWN1   = SPR_BASE+28
 .var F_HUD_L    = SPR_BASE+29        // "Lives" + 1 digit, drawn by hud_update
 .var F_HUD_R    = SPR_BASE+30        // "Score" + 4 digits
+.var F_HUD_C    = SPR_BASE+31        // "Level" + 2 digits
 .var C_HUD      = 7
 
 // colours: everything yellow line-art on blue
@@ -77,6 +78,7 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN0,    1, cb_item,  C_PDOWN)  // POWER DOWN
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)    // HUD LIVES
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)    // HUD SCORE
+	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)    // HUD LEVEL
 
 game_sprite_anim_die:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
@@ -93,6 +95,7 @@ game_sprite_anim_die:
 	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
+	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
 
 game_sprite_anim_walk:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP1+1,   3, cb_none,  C_SPR)
@@ -109,12 +112,13 @@ game_sprite_anim_walk:
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN1+1,  8, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
+	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
 
 //                PLY SKL POW HRT BAT BTL EYE B1  B2  B3  B4  PDN
 model_hp:
-	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1,  0,  0,  0
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1,  0,  0,  0,  0
 model_points:   // BCD
-	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0,  0,  0,  0
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0,  0,  0,  0,  0
 
 /*
 	CALLBACKS
@@ -790,6 +794,7 @@ heart_ctr:	.byte 30
 #import "hud_font.asm"
 .var HUD_L_DATA = bank+$800+(F_HUD_L-SPR_BASE)*64+8*3
 .var HUD_R_DATA = bank+$800+(F_HUD_R-SPR_BASE)*64+8*3
+.var HUD_C_DATA = bank+$800+(F_HUD_C-SPR_BASE)*64+8*3
 .var HUD_Y      = 50+16              // char row 2
 
 hud_spawn: {
@@ -809,8 +814,17 @@ hud_spawn: {
 	sta sprite_pos_x_lo,y
 	lda #HUD_Y
 	sta sprite_pos_y_lo,y
+	lda #MODEL_HUD_C
+	jsr model_alloc
+	sta hud_ids+2
+	tay
+	lda #24+20*8-12                 // centred between the two
+	sta sprite_pos_x_lo,y
+	lda #HUD_Y
+	sta sprite_pos_y_lo,y
 	lda #$ff                        // force a redraw
 	sta hud_lives
+	sta hud_level
 	sta hud_force
 	jmp hud_update
 }
@@ -825,6 +839,9 @@ hud_update: {
 	sta sprite_color,x
 	ldx hud_ids+1
 	sta sprite_color,x
+	ldx hud_ids+2
+	sta sprite_color,x
+	jsr hud_level_draw
 	lda lives
 	cmp hud_lives
 	beq do_score
@@ -942,6 +959,74 @@ row:
 done:
 	rts
 }
+// level number (level_n+1, at most 99) as two centred digits at pixels 6, 12
+hud_level_draw: {
+	lda level_n
+	cmp hud_level
+	beq done
+	sta hud_level
+	clc
+	adc #1
+	cmp #100
+	bcc !+
+	lda #99
+!:
+	ldx #0                          // tens
+!:
+	cmp #10
+	bcc !+
+	sbc #10
+	inx
+	jmp !-
+!:
+	tay
+	lda digit_off,y
+	sta hd_o+1
+	lda digit_off,x
+	sta hd_o
+	ldx #0                          // x = row*3
+row:
+	ldy hd_o
+	lda hud_digits,y
+	sta hd_g1
+	ldy hd_o+1
+	lda hud_digits,y
+	sta hd_g2
+	lda hd_g1                       // byte 0 = g1>>6
+	rol
+	rol
+	rol
+	and #$03
+	sta HUD_C_DATA,x
+	lda hd_g2                       // byte 1 = g1<<2 | g2>>4
+	lsr
+	lsr
+	lsr
+	lsr
+	sta hd_t
+	lda hd_g1
+	asl
+	asl
+	ora hd_t
+	sta HUD_C_DATA+1,x
+	lda hd_g2                       // byte 2 = g2<<4
+	asl
+	asl
+	asl
+	asl
+	sta HUD_C_DATA+2,x
+	inc hd_o
+	inc hd_o+1
+	inx
+	inx
+	inx
+	cpx #21
+	bne row
+done:
+	rts
+}
+hud_level:	.byte $ff
+
 digit_off:	.fill 10, i*7
 hd_o:		.fill 4, 0
 hd_g1:		.byte 0
@@ -950,5 +1035,5 @@ hd_g3:		.byte 0
 hd_t:		.byte 0
 hud_lives:	.byte $ff
 hud_force:	.byte $ff
-hud_ids:	.byte 0,0
+hud_ids:	.byte 0,0,0
 hud_score:	.word 0

@@ -54,6 +54,7 @@ BasicUpstart2(main)
 .var MODEL_PDOWN=11
 .var MODEL_HUD_L=12
 .var MODEL_HUD_R=13
+.var MODEL_HUD_C=14
 
 .var ANIM_SPAWN=$00
 .var ANIM_DIE=$01

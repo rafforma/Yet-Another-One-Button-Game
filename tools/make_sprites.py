@@ -435,6 +435,7 @@ SMALL = {
     "i": ["#", " ", "#", "#", "#", "#"],
     "v": ["   ", "   ", "# #", "# #", "# #", " # "],
     "s": ["   ", "   ", " ##", "#  ", " ##", "## "],
+    "l": ["#", "#", "#", "#", "#", "#"],
 }
 DIGITS = [
     [" ### ", "## ##", "## ##", "## ##", "## ##", "## ##", " ### "],
@@ -450,7 +451,7 @@ DIGITS = [
 ]
 
 
-def label_frame(word, right, digits):
+def label_frame(word, right, digits, centre=False):
     g = [[0] * W for _ in range(H)]
     cols = []
     for ch in word:
@@ -459,13 +460,17 @@ def label_frame(word, right, digits):
         cols.append([False] * 6)
     cols = cols[:-1]
     x0 = W - len(cols) if right else 0
+    d0 = 0
+    if centre:                         # label and digits centred
+        x0 = (W - len(cols)) // 2
+        d0 = (W - (len(digits) * 6 - 1)) // 2
     for x, col in enumerate(cols):
         for y in range(6):
             g[y][x0 + x] = int(col[y])
     for k, d in enumerate(digits):     # sample value, for the preview only
         for y, row in enumerate(DIGITS[d]):
             for x, ch in enumerate(row):
-                g[8 + y][k * 6 + x] = int(ch == "#") if preview_digits else 0
+                g[8 + y][d0 + k * 6 + x] = int(ch == "#") if preview_digits else 0
     return g
 
 
@@ -474,7 +479,8 @@ preview_digits = False
 
 def hud_frames():
     return [("HUD_LIVES", label_frame("Lives", False, [3]), "yellow"),
-            ("HUD_SCORE", label_frame("Score", True, [0, 2, 2, 2]), "yellow")]
+            ("HUD_SCORE", label_frame("Score", True, [0, 2, 2, 2]), "yellow"),
+            ("HUD_LEVEL", label_frame("Level", False, [0, 1], centre=True), "yellow")]
 
 
 PALETTE = {
