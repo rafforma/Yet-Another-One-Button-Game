@@ -1403,74 +1403,6 @@ eb_vl:	.fill NEB,0                     // x speed, 8.8 signed: fraction
 eb_vh:	.fill NEB,0                     //                      pixels
 
 /*
-	MESSAGES ("POWER-UP!") above the ship, and the power bar
-*/
-.var MSG_ROW = 19
-// A/Y = lo/hi of a scrText table. Keeps X.
-show_msg: {
-	stx sm_save
-	pha
-	tya
-	pha
-	jsr msg_clear
-	pla
-	sta $03
-	sta msg_hi
-	pla
-	sta $02
-	sta msg_lo
-	jsr print_strings
-	lda #60
-	sta msg_timer
-	ldx sm_save
-	rts
-}
-sm_save:	.byte 0
-
-msg_update: {
-	lda msg_timer
-	beq !+
-	dec msg_timer
-	bne !+
-	jmp msg_clear
-!:
-	rts
-}
-
-msg_clear: {
-	ldy #COL_RIGHT-COL_LEFT
-	lda #32
-!:
-	sta SCREEN+MSG_ROW*40+COL_LEFT,y
-	dey
-	bpl !-
-	rts
-}
-msg_timer:	.byte 0
-msg_lo:	.byte 0                        // the text shown (printed again after
-msg_hi:	.byte 0                        // the playfield moved)
-
-// around a move of the playfield: the message off, then back on its row
-msg_hide: {
-	lda msg_timer
-	beq !+
-	jmp msg_clear
-!:
-	rts
-}
-msg_again: {
-	lda msg_timer
-	beq !+
-	lda msg_lo
-	sta $02
-	lda msg_hi
-	sta $03
-	jmp print_strings
-!:
-	rts
-}
-
-/*
 	POWER: 5 pips under "Level" in the HUD sprite (rows 16-20 of its
 	frame): the playfield scrolls under it, the characters would move.
 	Weapon level 0..4 -> 1..5 full pips; drawn only when it changes.
@@ -1513,19 +1445,3 @@ pips:
 		}
 	}
 
-.encoding "screencode_upper"
-msg_power:
-	scrText(MSG_ROW,15,1,"POWER-UP!")
-	.word $ffff
-msg_max:
-	scrText(MSG_ROW,15,1,"MAX POWER!")
-	.word $ffff
-msg_pdown:
-	scrText(MSG_ROW,15,2,"POWER DOWN")
-	.word $ffff
-msg_chain:
-	scrText(MSG_ROW,16,1,"CHAIN!")
-	.word $ffff
-msg_life:
-	scrText(MSG_ROW,14,1,"EXTRA LIFE!")
-	.word $ffff

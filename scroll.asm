@@ -156,7 +156,6 @@ scroll_update: {
 	jsr next_row                    // 7 -> 0: one row down
 	jsr bullets_hide
 	jsr ebullets_hide
-	jsr msg_hide
 	inc sc_coarse
 	rts
 fine:
@@ -259,7 +258,6 @@ now:
 	sta d011f
 	sta $d011
 	jsr shift_rows
-	jsr msg_again
 	lda #0
 	sta sc_coarse
 	ldx #24                         // the stars follow

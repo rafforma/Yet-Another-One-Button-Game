@@ -532,9 +532,6 @@ heart:
 	inc lives
 	lda #SFX_LIFE
 	jsr sfx_play
-	lda #<msg_life
-	ldy #>msg_life
-	jsr show_msg
 gone:
 	lda #ANIM_DIE
 	jmp model_set_anim
@@ -914,9 +911,6 @@ same:
 	jsr add_score
 	lda #SFX_LIFE
 	jsr sfx_play
-	lda #<msg_chain
-	ldy #>msg_chain
-	jsr show_msg
 out:
 	rts
 }
@@ -973,13 +967,8 @@ power_up: {
 	cmp #MAX_POWER
 	bcs max
 	inc power
-	lda #<msg_power
-	ldy #>msg_power
-	jmp show_msg
 max:
-	lda #<msg_max
-	ldy #>msg_max
-	jmp show_msg
+	rts
 }
 
 // power-down capsule collected
@@ -990,9 +979,7 @@ power_down: {
 	beq !+
 	dec power
 !:
-	lda #<msg_pdown
-	ldy #>msg_pdown
-	jmp show_msg
+	rts
 }
 
 /*

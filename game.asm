@@ -466,7 +466,6 @@ flashdone:
 	jsr bullets_update
 	jsr ebullets_update
 	jsr scroll_update
-	jsr msg_update
 	jsr draw_power
 	jsr scroll_sync                 // playfield: the move in the lower border
 	
@@ -561,7 +560,6 @@ game_reset: {
 	jsr scroll_reset
 	lda #0
 	sta $d015
-	sta msg_timer
 	lda #START_POWER
 	sta power
 	lda tm+BG
