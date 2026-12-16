@@ -60,4 +60,4 @@ Test builds with a simulated button (for unattended runs in VICE):
 
 ## Credits
 
-Programmed by AnninaGems.
+Programmed by AnninaGames.
