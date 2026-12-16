@@ -853,7 +853,22 @@ es_vh:	.byte 0                         // back to 0 after every spawn
 es_x:	.byte 0
 es_hy:	.byte 0
 
+/*
+	Speed: a step (4 pixels down, plus the sideways speed) on EB_SPEED/256
+	of the frames, the same for every bullet: slower bullets keep their
+	path, aimed ones still go where the ship was.
+*/
+.var EB_SPEED = cmdLineVars.containsKey("ebspeed") ? cmdLineVars.get("ebspeed").asNumber() : 160
+eb_acc:	.byte 0
+
 ebullets_update: {
+	lda eb_acc
+	clc
+	adc #EB_SPEED
+	sta eb_acc
+	bcs step
+	rts
+step:
 	ldx #NEB-1
 next:
 	stx bu_i
