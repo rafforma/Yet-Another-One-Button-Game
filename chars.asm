@@ -344,35 +344,50 @@ stars_update: {
 	ldx #NSTARS-1
 next:
 	stx st_i
-	lda star_y,x                    // erase
+	lda star_y,x
 	lsr
 	lsr
 	lsr
+	sta st_row
 	ldy star_col,x
 	setRow()
 	ldx st_i
-	lda (zp_scr),y
-	cmp #CH_STAR
-	bcc moved
-	cmp #CH_STAR+8
-	bcs moved
-	lda #32
-	sta (zp_scr),y
-moved:
 	lda star_y,x
 	clc
 	adc star_spd,x
 	cmp #200
-	bcc !+
-	jsr rand8
+	bcs wrap
+	sta star_y,x
+	lsr
+	lsr
+	lsr
+	cmp st_row
+	bne newrow
+	lda (zp_scr),y                  // same cell (5 frames out of 8): only
+	cmp #32                         // the character changes
+	beq draw
+	cmp #CH_STAR
+	bcc skip
+	cmp #CH_STAR+8
+	bcc draw
+	jmp skip
+wrap:
+	jsr rand8                       // from the top, in another column
 	and #15
 	clc
 	adc #COL_LEFT
+	pha
+	jsr erase
+	pla
 	sta star_col,x
 	lda #0
-!:
 	sta star_y,x
-	lsr                             // draw on empty cells only
+	jmp moved
+newrow:
+	jsr erase
+moved:
+	lda star_y,x                    // draw on empty cells only
+	lsr
 	lsr
 	lsr
 	ldy star_col,x
@@ -381,6 +396,7 @@ moved:
 	lda (zp_scr),y
 	cmp #32
 	bne skip
+draw:
 	lda star_y,x
 	and #7
 	ora #CH_STAR
@@ -398,7 +414,18 @@ skip:
 	jmp next
 !:
 	rts
+erase:                              // the old cell (zp_scr, Y): if a star
+	lda (zp_scr),y
+	cmp #CH_STAR
+	bcc !+
+	cmp #CH_STAR+8
+	bcs !+
+	lda #32
+	sta (zp_scr),y
+!:
+	rts
 }
+st_row:	.byte 0
 st_i:	.byte 0
 star_col:	.fill NSTARS,0
 star_y:	.fill NSTARS,0

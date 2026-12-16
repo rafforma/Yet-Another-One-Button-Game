@@ -43,6 +43,10 @@ sc_shown:	.byte 0                    // phase on screen
 cs_hidden:	.byte 8                    // + to the high byte: hidden charset
 sync_flip:	.byte 0                    // a new phase waits for the border
 sync_move:	.byte 0                    // and the ships go one row down
+sc_ver:	.byte 0                        // + 1 every time the ships move
+col_ships:	.fill 40, 0                // ships over each screen column
+cp_from:	.byte 0                    // copy_phases: cells from..to-1, in
+cp_to:	.byte 0                        // half a step each frame
 
 ships_clear: {
 	ldx #MAXS-1
@@ -50,8 +54,7 @@ ships_clear: {
 	lda s_on,x
 	beq next
 	jsr ship_erase
-	lda #0
-	sta s_on,x
+	jsr ship_off
 next:
 	dex
 	bpl !-
@@ -107,6 +110,8 @@ found:
 	lsr
 	lsr
 	sta s_col,x
+	lda #1
+	jsr ship_mark
 	jsr part_ptr                    // the parts: hp and sprites
 	lda ship_nparts,y
 	sta ss_n
@@ -161,6 +166,8 @@ part:
 	adc #30
 	sta sprite_timeout,x
 	jsr part_place
+	lda sc_ver
+	sta part_ver,x
 	ldx ss_slot
 	jsr part_ptr
 next:
@@ -198,15 +205,26 @@ ships_update: {
 	inc sc_t
 	lda sc_t
 	and #1
-	bne out
-	lda sc_phase
+	bne second
+	lda sc_phase                    // 1st frame: next phase, first half
 	clc
 	adc #1
 	and #7
 	sta sc_phase
+	lda #0
+	sta cp_from
+	lda #$80                        // (cells / 2, per type)
+	sta cp_to
+	jmp copy_phases
+second:
+	lda sc_phase                    // 2nd frame: the rest, then the flip
 	bne !+
 	inc sync_move                   // back to 0: one row lower
 !:
+	lda #$80
+	sta cp_from
+	lda #$ff
+	sta cp_to
 	jsr copy_phases
 	inc sync_flip
 out:
@@ -226,7 +244,11 @@ wait:
 	bmi now
 	lda $d012
 	cmp #250
-	bcc wait
+	bcs now
+	cmp #40                         // top border (late: the loop went past
+	bcs wait                        // the frame): fine if no row to move,
+	lda sync_move                   // the move needs the long lower border
+	bne wait
 now:
 	lda #0
 	sta sync_flip
@@ -245,6 +267,7 @@ now:
 moved:
 	lda sc_phase
 	sta sc_shown
+	inc sc_ver                      // the parts follow
 	lda sync_move
 	beq out
 	lda #0
@@ -253,14 +276,14 @@ moved:
 loop:
 	lda s_on,x
 	beq next
-	jsr ship_erase
+	jsr ship_erase_top
 	inc s_row,x
 	lda s_row,x
 	bmi draw
 	cmp #SHIP_BOT+1
 	bcc draw
-	lda #0                          // gone at the bottom (its parts follow)
-	sta s_on,x
+	jsr ship_erase                  // gone at the bottom (its parts follow)
+	jsr ship_off
 	dec ships_on
 	jmp next
 draw:
@@ -289,12 +312,26 @@ type:
 	jmp next
 copy:
 	sty cp_t
+	lda ship_cells,y                // cells from..to of this type
+	sta cp_n
+	lsr
+	sta cp_half
+	lda cp_n                        // end: all ($ff) or half ($80)
+	ldx cp_to
+	cpx #$80
+	bne !+
+	lda cp_half
+!:
+	sta cp_end
+	lda cp_from
+	beq !+
+	lda cp_half
+!:
+	sta cp_start
 	lda ship_src_lo,y               // source = phase 0 + phase * cells*8
 	sta zp_src
 	lda ship_src_hi,y
 	sta zp_src+1
-	lda ship_cells,y
-	sta cp_n
 	ldx sc_phase
 	beq dest
 !:
@@ -319,8 +356,14 @@ dest:
 	sta dhi+1
 	lda ship_dhi_hi,y
 	sta dhi+2
-	ldx #0
-	ldy #0
+	lda cp_start                    // y = first byte of the range
+	asl
+	asl
+	asl
+	tay
+	ldx cp_start
+	cpx cp_end
+	beq done
 cell:
 dlo:	lda $ffff,x
 	sta zp_dst
@@ -334,8 +377,9 @@ dhi:	lda $ffff,x
 		iny
 	}
 	inx
-	cpx cp_n
+	cpx cp_end
 	bne cell
+done:
 	ldy cp_t
 next:
 	dey
@@ -346,6 +390,35 @@ next:
 }
 cp_t:	.byte 0
 cp_n:	.byte 0
+cp_half:	.byte 0
+cp_start:	.byte 0
+cp_end:	.byte 0
+
+// ship X leaves (keeps X): slot free, its columns too
+ship_off: {
+	lda #0
+	sta s_on,x
+	lda #$ff
+}
+// A = +1 / -1 on the columns of ship X. Keeps X.
+ship_mark: {
+	sta sm_d
+	ldy s_type,x
+	lda ship_cols,y
+	sta sm_n
+	ldy s_col,x
+!:
+	lda col_ships,y
+	clc
+	adc sm_d
+	sta col_ships,y
+	iny
+	dec sm_n
+	bne !-
+	rts
+}
+sm_d:	.byte 0
+sm_n:	.byte 0
 
 /*
 	Draw ship X (codes and colours). Only over empty cells, stars and
@@ -456,13 +529,23 @@ sd_c:	.byte 0
 sd_y:	.byte 0
 sd_hull:	.byte 0
 
-// clear the ship characters of ship X. Keeps X.
+// clear the ship characters of ship X (ship_erase_top: only its top row,
+// before a move: ship_draw writes over the rest). Keeps X.
+ship_erase_top: {
+	lda #1
+	.byte $2c                       // bit abs: skip the lda #0
+}
 ship_erase: {
+	lda #0
 	stx sd_slot
 	ldy s_type,x
+	pha
 	lda ship_cols,y
 	sta sd_w
+	pla
+	bne !+
 	lda ship_rows,y
+!:
 	sta sd_h
 	lda #0
 	sta sd_r
@@ -511,7 +594,7 @@ ship_under: {
 	sta su_row
 	sty su_y
 	stx su_sx
-	lda ships_on
+	lda col_ships,y                 // no ship over this column: a space
 	beq empty
 	ldx #MAXS-1
 find:
@@ -599,7 +682,12 @@ su_i:	.byte 0
 	next shot aimed or fan), sprite_timeout = frames to the next shot.
 */
 cb_part: {
+	lda sc_ver                      // the ship moved: follow it
+	cmp part_ver,x
+	beq !+
+	sta part_ver,x
 	jsr part_place
+!:
 	lda sprite_anim_id,x
 	cmp #ANIM_DIE
 	bne alive
@@ -746,6 +834,7 @@ park:
 	sta sprite_dir_y,x
 	rts
 }
+part_ver:	.fill max_sprites, 0       // sc_ver at the last part_place
 pp_save:	.byte 0
 pp_slot:	.byte 0
 pp_hi:	.byte 0
@@ -854,8 +943,7 @@ next:
 	dex
 	bpl parts
 	ldx sx_slot
-	lda #0
-	sta s_on,x
+	jsr ship_off
 	dec ships_on
 	rts
 }
