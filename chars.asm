@@ -316,120 +316,139 @@ seed:	.byte $5a
 /*
 	STARS
 */
-.var NSTARS = 14
+/*
+	STARS: fixed cells, animated characters. At most one star per row
+	(star_at = column, $ff = none); the dot scrolls down inside the
+	character (both charsets), so the field seems to move for ~100 cycles a
+	frame. Four characters: CH_STAR+0/1 slow (half a pixel a frame,
+	purple), CH_STAR+2/3 fast (one pixel, white), each pair half a
+	character apart. A cleared star comes back: ship_under puts it back
+	under a bullet, and every frame one row is checked (stars_repair).
+*/
+.var STAR_DOT = %00011000
 stars_init: {
-	ldx #NSTARS-1
+	ldx #24
 !:
+	lda #$ff                        // about 3 rows out of 5 have a star
+	sta star_at,x
+	jsr rand8
+	cmp #154
+	bcs next
 	jsr rand8
 	and #15
 	clc
 	adc #COL_LEFT
-	sta star_col,x
+	sta star_at,x
 	jsr rand8
-	cmp #200
-	bcc *+4
-	lda #100
-	sta star_y,x
-	txa
-	and #1
-	clc
-	adc #1
-	sta star_spd,x
+	and #3
+	sta star_kind,x
+next:
+	dex
+	bpl !-
+	ldx #3                          // the four glyphs: empty, dot on row 0
+!:
+	lda #0
+	sta st_dot,x
+	dex
+	bpl !-
+	ldy #4*8-1
+	lda #0
+!:
+	sta CHARSET+CH_STAR*8,y
+	sta CHARSET+$800+CH_STAR*8,y
+	dey
+	bpl !-
+	lda #STAR_DOT
+	.for (var k=0;k<4;k++) {
+		sta CHARSET+(CH_STAR+k)*8
+		sta CHARSET+$800+(CH_STAR+k)*8
+	}
+	ldx #24                         // all on screen now
+!:
+	stx st_rep
+	jsr stars_repair
+	ldx st_rep
 	dex
 	bpl !-
 	rts
 }
 
 stars_update: {
-	ldx #NSTARS-1
-next:
-	stx st_i
-	lda star_y,x
+	inc st_t
+	ldx #3
+glyph:
+	lda st_t                        // row of the dot: t/2 (slow) or t
+	cpx #2
+	bcs !+
 	lsr
-	lsr
-	lsr
-	sta st_row
-	ldy star_col,x
-	setRow()
-	ldx st_i
-	lda star_y,x
+!:
 	clc
-	adc star_spd,x
-	cmp #200
-	bcs wrap
-	sta star_y,x
-	lsr
-	lsr
-	lsr
-	cmp st_row
-	bne newrow
-	lda (zp_scr),y                  // same cell (5 frames out of 8): only
-	cmp #32                         // the character changes
-	beq draw
-	cmp #CH_STAR
-	bcc skip
-	cmp #CH_STAR+8
-	bcc draw
-	jmp skip
-wrap:
-	jsr rand8                       // from the top, in another column
-	and #15
-	clc
-	adc #COL_LEFT
+	adc st_ofs,x
+	and #7
+	cmp st_dot,x
+	beq next
 	pha
-	jsr erase
-	pla
-	sta star_col,x
+	lda st_base,x                   // old row off, new row on
+	ora st_dot,x
+	tay
 	lda #0
-	sta star_y,x
-	jmp moved
-newrow:
-	jsr erase
-moved:
-	lda star_y,x                    // draw on empty cells only
-	lsr
-	lsr
-	lsr
-	ldy star_col,x
+	sta CHARSET+CH_STAR*8,y
+	sta CHARSET+$800+CH_STAR*8,y
+	pla
+	sta st_dot,x
+	ora st_base,x
+	tay
+	lda #STAR_DOT
+	sta CHARSET+CH_STAR*8,y
+	sta CHARSET+$800+CH_STAR*8,y
+next:
+	dex
+	bpl glyph
+	ldx st_rep                      // one row a frame: the star back
+	dex
+	bpl !+
+	ldx #24
+!:
+	stx st_rep
+	jmp stars_repair
+}
+
+// star of row X back if its cell is empty
+stars_repair: {
+	ldy star_at,x
+	bmi out
+	txa
 	setRow()
-	ldx st_i
+	ldx st_rep
 	lda (zp_scr),y
 	cmp #32
-	bne skip
-draw:
-	lda star_y,x
-	and #7
+	bne out
+	jmp star_put
+out:
+	rts
+}
+
+// star of row X at (zp_scr / zp_col),Y
+star_put: {
+	lda star_kind,x
 	ora #CH_STAR
 	sta (zp_scr),y
-	lda star_spd,x
+	lda star_kind,x
 	cmp #2
 	lda tm+1                        // fast stars white, slow ones purple
 	bcs !+                          // (colours 0-7 only: 8-15 are multicolour)
 	lda tm+4
 !:
 	sta (zp_col),y
-skip:
-	dex
-	bmi !+
-	jmp next
-!:
-	rts
-erase:                              // the old cell (zp_scr, Y): if a star
-	lda (zp_scr),y
-	cmp #CH_STAR
-	bcc !+
-	cmp #CH_STAR+8
-	bcs !+
-	lda #32
-	sta (zp_scr),y
-!:
 	rts
 }
-st_row:	.byte 0
-st_i:	.byte 0
-star_col:	.fill NSTARS,0
-star_y:	.fill NSTARS,0
-star_spd:	.fill NSTARS,0
+st_t:	.byte 0
+st_rep:	.byte 0
+st_dot:	.fill 4, 0                     // row of the dot of each glyph
+st_ofs:	.byte 0, 4, 0, 4               // the two of a pair half a char apart
+st_base:	.byte 0, 8, 16, 24             // glyph * 8
+star_at:	.fill 25, $ff
+star_kind:	.fill 25, 0
 
 // A = character under a bullet: Z set if it is a big ship's hull (only
 // while there are ships: the boss uses the same characters). Keeps A, X, Y.

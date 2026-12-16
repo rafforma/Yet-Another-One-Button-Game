@@ -616,7 +616,15 @@ next:
 	dex
 	bpl find
 empty:
+	ldx su_row                      // a star there: back
 	ldy su_y
+	tya
+	cmp star_at,x
+	bne !+
+	jsr star_put
+	ldx su_sx
+	rts
+!:
 	lda #32
 	sta (zp_scr),y
 	ldx su_sx
