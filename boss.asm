@@ -13,7 +13,7 @@
 .var LASER_COL  = BOSS_COL+7         // laser columns at boss_x = 0 (mouth)
 .var LASER_TOP  = BOSS_TOP+BOSS_H    // first row under the boss
 .var LASER_BOT  = 24
-.var WARN_TIME  = 40
+.var WARN_TIME  = 32
 .var BEAM_TIME  = 36
 
 // states
@@ -43,7 +43,7 @@ boss_start: {
 	sta boss_spawn
 	lda #7
 	sta boss_color
-	lda boss_count                  // 12, 20, 30, 40 hits
+	lda boss_count                  // 24, 32, 40, 50 hits
 	cmp #3
 	bcc !+
 	lda #3
@@ -58,7 +58,7 @@ boss_start: {
 boss_hp_table:
 	.if (cmdLineVars.containsKey("bossweak")) .byte 1,1,1,1   // test: dies at once
 	else .if (cmdLineVars.containsKey("bosstough")) .byte 255,255,255,255
-	else .byte 12,20,30,40
+	else .byte 24,32,40,50
 
 boss_update: {
 	lda boss_on

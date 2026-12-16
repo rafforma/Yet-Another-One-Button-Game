@@ -652,8 +652,8 @@ diff_slow:      // beetle and bat fall speed
 	.byte       1,  1,  1,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  2
 diff_eye:       // frames between eye shots
 	.byte      80, 74, 68, 62, 56, 50, 46, 42, 38, 34, 30, 28, 26, 24, 22, 20
-diff_boss:      // frames between boss shots
-	.byte      56, 52, 48, 44, 40, 36, 34, 32, 28, 26, 24, 22, 20, 18, 16, 16
+diff_boss:      // boss pace: laser every 2x, an eye every 3x these frames
+	.byte      44, 42, 40, 38, 36, 34, 32, 30, 28, 26, 24, 22, 20, 18, 16, 16
 
 skull_vy:	.byte 1
 slow_vy:	.byte 1
