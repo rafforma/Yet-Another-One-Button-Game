@@ -19,7 +19,11 @@
 .var CH_WALL_R   = $e9
 .var CH_WARN     = $ea               // boss laser: warning line
 .var CH_BEAM     = $eb               // boss laser: beam
-.var CH_BAR      = $c0               // $c0-$c3 empty slot, $c4-$c7 full slot (2x2 chars)
+.var POOL_FIRST  = $b8               // $b8-$d7: characters made on the fly (enemy
+.var POOL_N      = 32                // bullets over the tiles, "software sprites")
+.var zp_ss       = $22               // software sprites: source, destination (BASIC
+                                    // temporaries: BASIC is off)
+.var zp_sd       = $24
 .var CH_BULLET   = $f0               // $f0-$f7: small, 4 x offsets * 2 halves
 .var CH_BULLET_M = $ec               // $ec-$ef: medium, 2 x offsets * 2 halves
 .var CH_BULLET_L = $fc               // $fc-$fe: large (8 tall): whole, top part, bottom part
@@ -65,20 +69,34 @@ custom_chars:
 custom_chars_end:
 
 /*
-	ENEMY BULLET: multicolour, an 8x4 ball with a dark rim ($d022), a white
-	glint ($d023) and the polarity colour inside (colour RAM | 8). Half a
-	character apart it needs two cells: right half of the ball, left half.
-	01 = rim, 10 = glint, 11 = colour.
+	ENEMY BULLET: multicolour, an 8x4 ball with a dark rim ($d022) and the
+	polarity colour inside (colour RAM | 8). Half a character apart it needs
+	two cells: right half of the ball, left half. 01 = rim, 11 = colour;
+	10 ($d023) is the tile under it in a software sprite (eb_cell).
 */
-eb_chars:
-	.var ball  = List().add(%00010100, %01101101, %01111101, %00010100)
-	.var left  = List().add(%00000001, %00000110, %00000111, %00000001)  // ball cols 0-1 at 2-3
+.function ebGlyph(kind, half, k) {
+	.var ball  = List().add(%00010100, %01111101, %01111101, %00010100)
+	.var left  = List().add(%00000001, %00000111, %00000111, %00000001)  // ball cols 0-1 at 2-3
 	.var right = List().add(%01000000, %11010000, %11010000, %01000000)  // ball cols 2-3 at 0-1
-	.for (var kind=0;kind<3;kind++) {
-		.var g = kind==0 ? ball : kind==1 ? left : right
-		.for (var half=0;half<2;half++) {
-			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? g.get(mod(k,4)) : 0
-		}
+	.var g = kind==0 ? ball : kind==1 ? left : right
+	.return (floor(k/4)==half) ? g.get(mod(k,4)) : 0
+}
+// 1 pair of bits -> 11 where the bullet is not (it covers the tile)
+.function mcMask(b) {
+	.var m = 0
+	.for (var p=0;p<4;p++) .if (((b >> (p*2)) & 3) == 0) .eval m = m | (3 << (p*2))
+	.return m
+}
+eb_chars:
+	.for (var kind=0;kind<3;kind++) .for (var half=0;half<2;half++) .for (var k=0;k<8;k++) .byte ebGlyph(kind,half,k)
+eb_masks:
+	.for (var kind=0;kind<3;kind++) .for (var half=0;half<2;half++) .for (var k=0;k<8;k++) .byte mcMask(ebGlyph(kind,half,k))
+// hires byte -> multicolour: a pair with a pixel on -> 10 ($d023)
+hires_mc:
+	.for (var b=0;b<256;b++) {
+		.var m = 0
+		.for (var p=0;p<4;p++) .if (((b >> (p*2)) & 3) != 0) .eval m = m | (2 << (p*2))
+		.byte m
 	}
 
 // big power bar slots: 16x16 rounded boxes made of 2x2 chars
@@ -87,18 +105,6 @@ eb_chars:
 	.for (var k=0;k<8;k++) .if ((b & (1<<k)) != 0) .eval r = r | (1<<(7-k))
 	.return r
 }
-.var slot_empty = List().add(%00111111,%01000000,%10000000,%10000000,%10000000,%10000000,%10000000,%10000000,
-                             %10000000,%10000000,%10000000,%10000000,%10000000,%10000000,%01000000,%00111111)
-.var slot_full  = List().add(%00111111,%01000000,%10011111,%10111111,%10111111,%10111111,%10111111,%10111111,
-                             %10111111,%10111111,%10111111,%10111111,%10111111,%10011111,%01000000,%00111111)
-bar_chars:
-	.for (var f=0;f<2;f++) {
-		.var src = (f==0) ? slot_empty : slot_full
-		.for (var k=0;k<8;k++) .byte src.get(k)              // top left
-		.for (var k=0;k<8;k++) .byte rev8(src.get(k))        // top right
-		.for (var k=0;k<8;k++) .byte src.get(k+8)            // bottom left
-		.for (var k=0;k<8;k++) .byte rev8(src.get(k+8))      // bottom right
-	}
 
 init_charset: {
 	sei
@@ -126,12 +132,6 @@ init_charset: {
 !:
 	lda eb_chars,y
 	sta CHARSET+CH_EB*8,y
-	dey
-	bpl !-
-	ldy #63
-!:
-	lda bar_chars,y
-	sta CHARSET+CH_BAR*8,y
 	dey
 	bpl !-
 	jsr tiles_init                  // the scrolling backgrounds
@@ -369,7 +369,7 @@ bullets_reset: {
 	sta eb_on,x
 	dex
 	bpl !-
-	rts
+	jmp pool_init
 }
 
 // bullet kinds: 0 small (2 px), 1 medium (4 px), 2 large (6 px, 2 damage)
@@ -920,9 +920,9 @@ drawable: {
 	beq yes
 	cmp #$40                        // text
 	bcc no
-	cmp #CH_EB                      // tiles
+	cmp #POOL_FIRST                 // tiles
 	bcc yes
-	cmp #CH_STAR                    // enemy bullets
+	cmp #CH_STAR                    // software sprites, enemy bullets
 	bcc no
 	cmp #CH_STAR+8                  // stars; then walls, player bullets
 	bcc yes
@@ -978,12 +978,18 @@ split:
 	ldx bu_i
 	rts
 }
-// A = glyph into the cell at column Y (zp_scr / zp_col), ec_i = cell slot
+/*
+	A = glyph into the cell at column Y (zp_scr / zp_col), ec_i = cell slot.
+	On a space or a star: the glyph itself. On a tile: a SOFTWARE SPRITE, a
+	character of the pool made now = the tile in multicolour (its pixels
+	in $d023) under the bullet (mask, then or). Pool empty: the glyph.
+*/
 eb_cell: {
 	sta ec_ch
 	ldx ec_i
 	lda #0
 	sta eb_ud,x
+	sta eb_pc,x
 	cpy #COL_RIGHT+1                // not on the wall
 	bcs out
 	lda (zp_scr),y
@@ -992,7 +998,20 @@ eb_cell: {
 	sta eb_uc,x
 	lda (zp_col),y
 	sta eb_ucol,x
+	lda eb_uc,x
+	cmp #$40                        // space, star: no need
+	bcc plain
+	cmp #CH_STAR
+	bcs plain
+	jsr pool_get
+	beq plain
+	sta eb_pc,x
+	jsr soft_sprite
+	lda eb_pc,x
+	jmp put
+plain:
 	lda ec_ch
+put:
 	sta (zp_scr),y
 	lda ed_col
 	sta (zp_col),y
@@ -1001,6 +1020,110 @@ eb_cell: {
 out:
 	rts
 }
+
+// pool character eb_pc,x = tile eb_uc,x (multicolour) + glyph ec_ch.
+// Keeps X, Y. ~250 cycles
+soft_sprite: {
+	stx ss_x
+	sty ss_y
+	lda eb_uc,x                     // source: the tile's character
+	jsr char_addr
+	sta zp_ss
+	stx zp_ss+1
+	ldx ss_x
+	lda eb_pc,x                     // destination: the pool character
+	jsr char_addr
+	sta zp_sd
+	stx zp_sd+1
+	lda ec_ch                       // glyph and mask: (ec_ch - CH_EB) * 8
+	sec
+	sbc #CH_EB
+	asl
+	asl
+	asl
+	sta ss_g
+	ldy #0
+!:
+	lda (zp_ss),y
+	tax
+	lda hires_mc,x
+	ldx ss_g
+	and eb_masks,x
+	ora eb_chars,x
+	sta (zp_sd),y
+	inc ss_g
+	iny
+	cpy #8
+	bne !-
+	ldx ss_x
+	ldy ss_y
+	rts
+}
+// A = character code -> A/X = lo/hi of its 8 bytes in the charset
+char_addr: {
+	ldx #0
+	stx ca_hi
+	asl
+	rol ca_hi
+	asl
+	rol ca_hi
+	asl
+	rol ca_hi
+	pha
+	lda ca_hi
+	clc
+	adc #>CHARSET
+	tax
+	pla
+	rts
+}
+ca_hi:	.byte 0
+ss_x:	.byte 0
+ss_y:	.byte 0
+ss_g:	.byte 0
+
+// the pool of characters for the software sprites: a stack of free codes
+pool_init: {
+	ldx #POOL_N-1
+!:
+	txa
+	clc
+	adc #POOL_FIRST
+	sta pool_stack,x
+	dex
+	bpl !-
+	lda #POOL_N
+	sta pool_sp
+	rts
+}
+// A = a free code (Z clear), or 0 (Z set) if none. Keeps X, Y
+pool_get: {
+	stx pg_x
+	ldx pool_sp
+	beq none
+	dex
+	stx pool_sp
+	lda pool_stack,x
+	ldx pg_x
+	cmp #0                          // Z from A, not from X
+	rts
+none:
+	ldx pg_x
+	lda #0
+	rts
+}
+// A = code back to the pool. Keeps X, Y
+pool_put: {
+	stx pg_x
+	ldx pool_sp
+	sta pool_stack,x
+	inc pool_sp
+	ldx pg_x
+	rts
+}
+pg_x:	.byte 0
+pool_sp:	.byte 0
+pool_stack:	.fill POOL_N, 0
 // enemy bullet X (= bu_i) off the screen: what was under it back
 eb_erase: {
 	lda eb_dhy,x
@@ -1028,11 +1151,23 @@ eb_uncell: {
 	beq out
 	lda #0
 	sta eb_ud,x
+	lda eb_pc,x                     // a software sprite: its character back
+	beq glyph                       // to the pool
+	sta uc_code
+	jsr pool_put
+	lda #0
+	sta eb_pc,x
 	lda (zp_scr),y                  // still ours (a message may have
-	cmp #CH_EB                      // been printed over it)
+	cmp uc_code                     // been printed over it)
+	bne out
+	jmp back
+glyph:
+	lda (zp_scr),y
+	cmp #CH_EB
 	bcc out
 	cmp #CH_EB+6
 	bcs out
+back:
 	lda eb_uc,x
 	sta (zp_scr),y
 	lda eb_ucol,x
@@ -1040,6 +1175,7 @@ eb_uncell: {
 out:
 	rts
 }
+uc_code:	.byte 0
 ec_i:	.byte 0
 ec_ch:	.byte 0
 ed_col:	.byte 0
@@ -1103,6 +1239,7 @@ eb_xo:	.fill NEB,0
 eb_hy:	.fill NEB,0
 eb_dhy:	.fill NEB,$ff                   // half row where it is drawn ($ff: nowhere)
 eb_ud:	.fill NEB*2,0                   // its two cells: drawn?
+eb_pc:	.fill NEB*2,0                   // software sprite character (0: none)
 eb_uc:	.fill NEB*2,0                   // what was under them (character, colour)
 eb_ucol:	.fill NEB*2,0
 eb_px:	.fill NEB,0

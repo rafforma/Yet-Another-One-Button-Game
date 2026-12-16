@@ -42,9 +42,9 @@ set_theme: {
 	lda tm+BG
 	sta $d020
 	sta $d021
-	lda tm+0                        // multicolour: dark rims, white glints
-	sta $d022                       // (enemy bullets)
-	lda tm+1
+	lda tm+0                        // multicolour: dark rims of the enemy
+	sta $d022                       // bullets
+	lda tm+3                        // the tiles' colour (in a software sprite)
 	sta $d023
 	rts
 }
