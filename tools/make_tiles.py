@@ -25,7 +25,7 @@ import sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-FREE = [c for c in range(0x40, 0xe0) if c != 0xa0 and not (0xc0 <= c <= 0xc7)]
+FREE = [c for c in range(0x40, 0xd8) if c != 0xa0 and not (0xc0 <= c <= 0xc7)]   # $d8-$df: enemy bullets
 
 
 def canvas():

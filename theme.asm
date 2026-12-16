@@ -42,9 +42,9 @@ set_theme: {
 	lda tm+BG
 	sta $d020
 	sta $d021
-	lda tm+12
-	sta $d022
-	lda tm+15
+	lda tm+0                        // multicolour: dark rims, white glints
+	sta $d022                       // (enemy bullets)
+	lda tm+1
 	sta $d023
 	rts
 }

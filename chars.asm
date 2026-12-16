@@ -23,7 +23,8 @@
 .var CH_BULLET   = $f0               // $f0-$f7: small, 4 x offsets * 2 halves
 .var CH_BULLET_M = $ec               // $ec-$ef: medium, 2 x offsets * 2 halves
 .var CH_BULLET_L = $fc               // $fc-$fe: large (8 tall): whole, top part, bottom part
-.var CH_EBULLET  = $f8               // $f8-$fb: 2 x offsets * 2 halves
+.var CH_EB       = $d8               // $d8-$dd: enemy bullet (multicolour), whole /
+                                    // left part / right part * 2 halves
 
 .var zp_scr      = $fb               // $fb/$fc screen pointer
 .var zp_col      = $fd               // $fd/$fe colour pointer
@@ -52,13 +53,7 @@ custom_chars:
 			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? (%11000000 >> (xo*2)) : 0
 		}
 	}
-	// enemy bullets: 4x4 diamond
-	.var dia = List().add(%0110, %1111, %1111, %0110)
-	.for (var xo=0;xo<2;xo++) {
-		.for (var half=0;half<2;half++) {
-			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? (dia.get(mod(k,4)) << (4-xo*4)) : 0
-		}
-	}
+	.fill 4*8, 0                      // ($f8-$fb: free)
 	// large bullet: 6x8 energy ball. Between two rows it needs two chars:
 	// $fc whole ball, $fd its top half in the lower part of a cell,
 	// $fe its bottom half in the upper part of the next cell
@@ -68,6 +63,23 @@ custom_chars:
 	.for (var k=0;k<8;k++) .byte (k>=4) ? big.get(k-4) : 0
 	.for (var k=0;k<8;k++) .byte (k<4) ? big.get(k+4) : 0
 custom_chars_end:
+
+/*
+	ENEMY BULLET: multicolour, an 8x4 ball with a dark rim ($d022), a white
+	glint ($d023) and the polarity colour inside (colour RAM | 8). Half a
+	character apart it needs two cells: right half of the ball, left half.
+	01 = rim, 10 = glint, 11 = colour.
+*/
+eb_chars:
+	.var ball  = List().add(%00010100, %01101101, %01111101, %00010100)
+	.var left  = List().add(%00000001, %00000110, %00000111, %00000001)  // ball cols 0-1 at 2-3
+	.var right = List().add(%01000000, %11010000, %11010000, %01000000)  // ball cols 2-3 at 0-1
+	.for (var kind=0;kind<3;kind++) {
+		.var g = kind==0 ? ball : kind==1 ? left : right
+		.for (var half=0;half<2;half++) {
+			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? g.get(mod(k,4)) : 0
+		}
+	}
 
 // big power bar slots: 16x16 rounded boxes made of 2x2 chars
 .function rev8(b) {
@@ -110,6 +122,12 @@ init_charset: {
 	iny
 	cpy #(custom_chars_end-custom_chars)
 	bne !-
+	ldy #6*8-1
+!:
+	lda eb_chars,y
+	sta CHARSET+CH_EB*8,y
+	dey
+	bpl !-
 	ldy #63
 !:
 	lda bar_chars,y
@@ -203,8 +221,8 @@ seed:	.byte $5a
 	character, so the field seems to move for ~100 cycles a
 	frame. Four characters: CH_STAR+0/1 slow (half a pixel a frame,
 	purple), CH_STAR+2/3 fast (one pixel, white), each pair half a
-	character apart. A cleared star comes back: cell_under puts it back
-	under a bullet, and every frame one row is checked (stars_repair).
+	character apart. A star under a bullet comes back when it leaves;
+	every frame one row is checked too (stars_repair).
 */
 .var STAR_DOT = %00011000
 stars_init: {
@@ -325,28 +343,6 @@ star_put: {
 	sta (zp_col),y
 	rts
 }
-/*
-	A bullet leaves the cell at column Y of row A (zp_scr / zp_col point
-	to the row): the star of the row if it lives there, otherwise a space.
-	Keeps X and Y.
-*/
-cell_under: {
-	stx cu_x
-	tax
-	tya
-	cmp star_at,x
-	bne !+
-	jsr star_put
-	ldx cu_x
-	rts
-!:
-	lda #32
-	sta (zp_scr),y
-	ldx cu_x
-	rts
-}
-cu_x:	.byte 0
-
 st_t:	.byte 0
 st_rep:	.byte 0
 st_dot:	.fill 4, 0                     // row of the dot of each glyph
@@ -603,6 +599,8 @@ pb_put: {
 	sta pp_row
 	jsr pb_char
 	sta pp_ch
+	lda #0
+	sta pp_part
 	jsr cell
 	ldx pp_x
 	lda pb_kind,x
@@ -617,37 +615,57 @@ pb_put: {
 	bcs done
 	lda #CH_BULLET_L+2
 	sta pp_ch
+	lda #NB
+	sta pp_part
 	jsr cell
 done:
 	ldx pp_x
 	rts
-cell:
+cell:                               // pp_part: 0 / NB (second cell)
 	lda pp_row
 	setRow()
 	ldx pp_x
 	ldy pb_col,x
+	txa
+	clc
+	adc pp_part
+	tax
 	lda pp_mode
 	beq erase
+	lda #0
+	sta pb_ud,x
 	lda (zp_scr),y
-	cmp #32
-	beq !+
-	and #$f8
-	cmp #CH_STAR
-	bne out                         // text there: stay invisible
-!:
+	jsr drawable
+	bcc out                         // text or a bullet there: invisible
+	sta pb_uc,x
+	lda (zp_col),y
+	sta pb_ucol,x
+	lda #1
+	sta pb_ud,x
 	lda pp_ch
 	sta (zp_scr),y
 	lda tm+7
 	sta (zp_col),y
 out:
 	rts
-erase:
+erase:                              // what was under it back
+	lda pb_ud,x
+	beq out
+	lda #0
+	sta pb_ud,x
 	lda (zp_scr),y
 	cmp pp_ch
 	bne out
-	lda pp_row                      // the star back, or a space
-	jmp cell_under
+	lda pb_uc,x
+	sta (zp_scr),y
+	lda pb_ucol,x
+	sta (zp_col),y
+	rts
 }
+pp_part:	.byte 0
+pb_ud:	.fill NB*2,0                    // its cells (2 for a large one): drawn?
+pb_uc:	.fill NB*2,0                    // what was under them
+pb_ucol:	.fill NB*2,0
 pp_x:	.byte 0
 pp_row:	.byte 0
 pp_ch:	.byte 0
@@ -833,14 +851,14 @@ gone:
 	adc #3
 	cmp #14
 	bcs draw
-	lda eb_px,x
+	lda eb_px,x                     // the ball's middle: px+2..px+5
 	clc
-	adc #3
+	adc #5
 	cmp sprite_pos_x_lo,y
 	bcc draw
 	lda sprite_pos_x_lo,y
 	clc
-	adc #14
+	adc #12
 	cmp eb_px,x
 	bcc draw
 	lda eb_pol,x                    // own polarity: absorbed
@@ -865,22 +883,7 @@ draw:
 	sta eb_dhy,x
 	jmp skip
 !:
-	lsr
-	ldy eb_col,x
-	setRow()
-	ldx bu_i
-	lda (zp_scr),y
-	cmp #32
-	beq !+
-	and #$f8
-	cmp #CH_STAR
-	bne skip
-!:
-	jsr eb_char
-	sta (zp_scr),y
-	lda eb_pol,x
-	jsr pol_colour
-	sta (zp_col),y
+	jsr eb_draw
 skip:
 	ldx bu_i
 	dex
@@ -906,35 +909,142 @@ fine_half: {
 }
 fh_tab:	.byte $ff, $ff, 0, 0, 0, 1, 1, 1
 
-// enemy bullet X (= bu_i) off the screen, from where it was drawn
+/*
+	Bullets fly over everything on the playfield but text and other
+	bullets: what was under them is kept and put back when they leave.
+	A = character of a cell: carry set if a bullet may be drawn on it.
+	Keeps A, X, Y.
+*/
+drawable: {
+	cmp #32
+	beq yes
+	cmp #$40                        // text
+	bcc no
+	cmp #CH_EB                      // tiles
+	bcc yes
+	cmp #CH_STAR                    // enemy bullets
+	bcc no
+	cmp #CH_STAR+8                  // stars; then walls, player bullets
+	bcc yes
+no:
+	clc
+	rts
+yes:
+	sec
+	rts
+}
+
+// enemy bullet X (= bu_i) at half row eb_dhy (< 50): one cell, or two
+// when it is half a character to the right
+eb_draw: {
+	lda eb_pol,x
+	jsr pol_colour
+	ora #8                          // multicolour
+	sta ed_col
+	lda eb_dhy,x
+	and #1
+	sta ed_half
+	lda eb_dhy,x
+	lsr
+	setRow()
+	ldx bu_i
+	stx ec_i
+	ldy eb_col,x
+	lda eb_xo,x
+	bne split
+	lda #CH_EB                      // the whole ball
+	ora ed_half
+	jsr eb_cell
+	lda bu_i                        // no second cell
+	clc
+	adc #NEB
+	tax
+	lda #0
+	sta eb_ud,x
+	ldx bu_i
+	rts
+split:
+	lda #CH_EB+2                    // left half of the ball, on the right
+	ora ed_half
+	jsr eb_cell
+	lda bu_i
+	clc
+	adc #NEB
+	sta ec_i
+	iny
+	lda #CH_EB+4
+	ora ed_half
+	jsr eb_cell
+	ldx bu_i
+	rts
+}
+// A = glyph into the cell at column Y (zp_scr / zp_col), ec_i = cell slot
+eb_cell: {
+	sta ec_ch
+	ldx ec_i
+	lda #0
+	sta eb_ud,x
+	cpy #COL_RIGHT+1                // not on the wall
+	bcs out
+	lda (zp_scr),y
+	jsr drawable
+	bcc out
+	sta eb_uc,x
+	lda (zp_col),y
+	sta eb_ucol,x
+	lda ec_ch
+	sta (zp_scr),y
+	lda ed_col
+	sta (zp_col),y
+	lda #1
+	sta eb_ud,x
+out:
+	rts
+}
+// enemy bullet X (= bu_i) off the screen: what was under it back
 eb_erase: {
 	lda eb_dhy,x
 	cmp #50
 	bcs out
 	lsr
-	ldy eb_col,x
 	setRow()
 	ldx bu_i
-	jsr eb_char
-	cmp (zp_scr),y
-	bne out
-	lda eb_dhy,x
-	lsr
-	jsr cell_under
+	stx ec_i
+	ldy eb_col,x
+	jsr eb_uncell
+	lda bu_i
+	clc
+	adc #NEB
+	sta ec_i
+	iny
+	jsr eb_uncell
+	ldx bu_i
 out:
 	rts
 }
-
-eb_char: {
-	lda eb_xo,x
-	asl
-	sta bu_tmp
-	lda eb_dhy,x
-	and #1
-	ora bu_tmp
-	ora #CH_EBULLET
+eb_uncell: {
+	ldx ec_i
+	lda eb_ud,x
+	beq out
+	lda #0
+	sta eb_ud,x
+	lda (zp_scr),y                  // still ours (a message may have
+	cmp #CH_EB                      // been printed over it)
+	bcc out
+	cmp #CH_EB+6
+	bcs out
+	lda eb_uc,x
+	sta (zp_scr),y
+	lda eb_ucol,x
+	sta (zp_col),y
+out:
 	rts
 }
+ec_i:	.byte 0
+ec_ch:	.byte 0
+ed_col:	.byte 0
+ed_half:	.byte 0
+
 
 // before the playfield moves: every bullet off the screen (they stay in
 // their lists and are drawn again by the next update)
@@ -992,6 +1102,9 @@ eb_col:	.fill NEB,0
 eb_xo:	.fill NEB,0
 eb_hy:	.fill NEB,0
 eb_dhy:	.fill NEB,$ff                   // half row where it is drawn ($ff: nowhere)
+eb_ud:	.fill NEB*2,0                   // its two cells: drawn?
+eb_uc:	.fill NEB*2,0                   // what was under them (character, colour)
+eb_ucol:	.fill NEB*2,0
 eb_px:	.fill NEB,0
 eb_fr:	.fill NEB,0                     // x fraction
 eb_vl:	.fill NEB,0                     // x speed, 8.8 signed: fraction
