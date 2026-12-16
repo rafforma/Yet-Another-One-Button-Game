@@ -50,6 +50,7 @@ BasicUpstart2(main)
 .var MODEL_BEETLE=5
 .var MODEL_EYE=6
 .var MODEL_BOSS_TL=7                // 8, 9, 10: the other boss parts
+.var MODEL_PDOWN=11
 
 .var ANIM_SPAWN=$00
 .var ANIM_DIE=$01
@@ -612,6 +613,8 @@ game_reset: {
 	sta boss_count
 	lda #7
 	sta coin_ctr
+	lda #3
+	sta pdown_ctr
 	lda #30
 	sta heart_ctr
 	jsr set_speed

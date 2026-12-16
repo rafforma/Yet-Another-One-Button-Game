@@ -16,7 +16,9 @@
 .var CH_WALL_R   = $e9
 .var CH_SLOT     = $ea
 .var CH_SLOT_ON  = $eb
-.var CH_BULLET   = $f0               // $f0-$f7: 4 x offsets * 2 halves
+.var CH_BULLET   = $f0               // $f0-$f7: small, 4 x offsets * 2 halves
+.var CH_BULLET_M = $ec               // $ec-$ef: medium, 2 x offsets * 2 halves
+.var CH_BULLET_L = $fc               // $fc-$fe: large (8 tall): whole, top part, bottom part
 .var CH_EBULLET  = $f8               // $f8-$fb: 2 x offsets * 2 halves
 
 .var zp_scr      = $fb               // $fb/$fc screen pointer
@@ -33,8 +35,13 @@ custom_chars:
 	// power slots
 	.byte %01111110,%10000001,%10000001,%10000001,%10000001,%10000001,%10000001,%01111110
 	.byte %01111110,%10000001,%10111101,%10111101,%10111101,%10111101,%10000001,%01111110
-	// leave $ec-$ef as they are
-	.fill 32, 0
+	// medium bullets: 4 pixels wide
+	.var med = List().add(%0110, %1111, %1111, %1111)
+	.for (var xo=0;xo<2;xo++) {
+		.for (var half=0;half<2;half++) {
+			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? (med.get(mod(k,4)) << (4-xo*4)) : 0
+		}
+	}
 	// player bullets: 2 pixels wide, half a char tall
 	.for (var xo=0;xo<4;xo++) {
 		.for (var half=0;half<2;half++) {
@@ -48,6 +55,14 @@ custom_chars:
 			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? (dia.get(mod(k,4)) << (4-xo*4)) : 0
 		}
 	}
+	// large bullet: 6x8 energy ball. Between two rows it needs two chars:
+	// $fc whole ball, $fd its top half in the lower part of a cell,
+	// $fe its bottom half in the upper part of the next cell
+	.var big = List().add(%00111100, %01111110, %01100110, %01111110,
+	                      %01111110, %01111110, %01111110, %00111100)
+	.for (var k=0;k<8;k++) .byte big.get(k)
+	.for (var k=0;k<8;k++) .byte (k>=4) ? big.get(k-4) : 0
+	.for (var k=0;k<8;k++) .byte (k<4) ? big.get(k+4) : 0
 custom_chars_end:
 
 init_charset: {
@@ -237,7 +252,7 @@ star_spd:	.fill NSTARS,0
 	PLAYER BULLETS
 	position: column + x offset (0..3, 2 pixels each) + y in half chars
 */
-.var NB = 10
+.var NB = 14
 bullets_reset: {
 	lda #0
 	ldx #NB-1
@@ -249,7 +264,13 @@ bullets_reset: {
 	rts
 }
 
-// A = x in sprite coordinates. Keeps X.
+// bullet kinds: 0 small (2 px), 1 medium (4 px), 2 large (6 px, 2 damage)
+kind_base:	.byte CH_BULLET, CH_BULLET_M, CH_BULLET_L
+kind_width:	.byte 2, 4, 6            // collision width
+kind_damage:	.byte 1, 1, 2
+
+// A = x in sprite coordinates, fb_kind = kind. Keeps X.
+// Shots that would start inside a wall are not fired.
 fire_bullet: {
 	stx fb_save
 	ldx #NB-1
@@ -261,26 +282,64 @@ fire_bullet: {
 	ldx fb_save
 	rts
 found:
-	sta pb_px,x
 	sec
 	sbc #24
-	pha
+	sta fb_rel
 	lsr
 	lsr
 	lsr
+	cmp #COL_LEFT
+	bcc wall
+	cmp #COL_RIGHT+1
+	bcs wall
 	sta pb_col,x
-	pla
+	asl                             // left pixel of the char
+	asl
+	asl
+	adc #24
+	sta pb_px,x
+	lda fb_kind
+	sta pb_kind,x
+	beq small
+	cmp #1
+	beq medium
+	lda #0                          // large: one position, ball starts 1 px in
+	sta pb_xo,x
+	inc pb_px,x
+	jmp placed
+medium:
+	lda fb_rel
+	and #4
+	lsr
+	lsr
+	sta pb_xo,x
+	beq placed
+	lda pb_px,x
+	clc
+	adc #4
+	sta pb_px,x
+	jmp placed
+small:
+	lda fb_rel
 	and #7
 	lsr
 	sta pb_xo,x
+	asl
+	clc
+	adc pb_px,x
+	sta pb_px,x
+placed:
 	lda #(PLAYER_Y-6-50)/4
 	sta pb_hy,x
 	lda #1
 	sta pb_on,x
+wall:
 	ldx fb_save
 	rts
 }
 fb_save:	.byte 0
+fb_rel:	.byte 0
+fb_kind:	.byte 0
 
 // list of enemies that can be hit this frame
 build_targets: {
@@ -318,17 +377,9 @@ next:
 	bne !+
 	jmp skip
 !:
-	lda pb_hy,x                     // erase
-	lsr
-	ldy pb_col,x
-	setRow()
-	ldx bu_i
-	jsr pb_char
-	cmp (zp_scr),y
-	bne !+
-	lda #32
-	sta (zp_scr),y
-!:
+	lda #0                          // erase
+	sta pp_mode
+	jsr pb_put
 	lda pb_tog                      // 1.5 half chars per frame: 6 pixels
 	and #1
 	clc
@@ -349,6 +400,15 @@ next:
 	adc #50
 	sta bu_py
 
+	ldy pb_kind,x                   // horizontal extent of this bullet
+	lda pb_px,x
+	sta bu_l
+	clc
+	adc kind_width,y
+	sta bu_r
+	lda kind_damage,y
+	sta dmg
+
 	ldy target_num                  // hit an enemy?
 hit_loop:
 	dey
@@ -363,16 +423,13 @@ hit_loop:
 	cmp sprite_pos_y_lo,x
 	bcs hit_loop
 !:
-	ldx bu_i
-	lda pb_px,x
-	ldx target_list,y
-	cmp sprite_pos_x_lo,x
-	bcc hit_loop
-	sbc #24
-	bcc !+
-	cmp sprite_pos_x_lo,x
+	lda sprite_pos_x_lo,x           // overlap: ex < r and ex+24 > l
+	cmp bu_r
 	bcs hit_loop
-!:
+	adc #24
+	cmp bu_l
+	bcc hit_loop
+	beq hit_loop
 	lda sprite_state,x              // may have died from another bullet
 	beq hit_loop
 	lda sprite_anim_id,x
@@ -386,22 +443,9 @@ hit_loop:
 
 draw:
 	ldx bu_i
-	lda pb_hy,x
-	lsr
-	ldy pb_col,x
-	setRow()
-	ldx bu_i
-	lda (zp_scr),y
-	cmp #32
-	beq !+
-	and #$f8
-	cmp #CH_STAR
-	bne skip                        // text there: stay invisible
-!:
-	jsr pb_char
-	sta (zp_scr),y
-	lda #7
-	sta (zp_col),y
+	lda #1
+	sta pp_mode
+	jsr pb_put
 skip:
 	ldx bu_i
 	dex
@@ -412,6 +456,69 @@ done:
 	rts
 }
 // A = char for bullet X
+/*
+	Erase (pp_mode 0) or draw (pp_mode 1) bullet X; a large bullet
+	between two rows uses two cells. Keeps X.
+	Draws only on empty or star cells, erases only its own chars.
+*/
+pb_put: {
+	stx pp_x
+	lda pb_hy,x
+	lsr
+	sta pp_row
+	jsr pb_char
+	sta pp_ch
+	jsr cell
+	ldx pp_x
+	lda pb_kind,x
+	cmp #2
+	bne done
+	lda pb_hy,x
+	and #1
+	beq done
+	inc pp_row
+	lda pp_row
+	cmp #25
+	bcs done
+	lda #CH_BULLET_L+2
+	sta pp_ch
+	jsr cell
+done:
+	ldx pp_x
+	rts
+cell:
+	lda pp_row
+	setRow()
+	ldx pp_x
+	ldy pb_col,x
+	lda pp_mode
+	beq erase
+	lda (zp_scr),y
+	cmp #32
+	beq !+
+	and #$f8
+	cmp #CH_STAR
+	bne out                         // text there: stay invisible
+!:
+	lda pp_ch
+	sta (zp_scr),y
+	lda #7
+	sta (zp_col),y
+out:
+	rts
+erase:
+	lda (zp_scr),y
+	cmp pp_ch
+	bne out
+	lda #32
+	sta (zp_scr),y
+	rts
+}
+pp_x:	.byte 0
+pp_row:	.byte 0
+pp_ch:	.byte 0
+pp_mode:	.byte 0
+
 pb_char: {
 	lda pb_xo,x
 	asl
@@ -419,9 +526,17 @@ pb_char: {
 	lda pb_hy,x
 	and #1
 	ora bu_tmp
-	ora #CH_BULLET
+	sty pc_y                        // callers use Y as the column
+	ldy pb_kind,x
+	clc
+	adc kind_base,y
+	ldy pc_y
 	rts
 }
+pc_y:	.byte 0
+bu_l:	.byte 0
+bu_r:	.byte 0
+pb_kind:	.fill NB,0
 bu_i:	.byte 0
 bu_step:	.byte 0
 bu_py:	.byte 0
@@ -663,10 +778,11 @@ msg_timer:	.byte 0
 draw_power: {
 	ldx #0
 !:
-	lda #CH_SLOT
+	lda #CH_SLOT_ON                 // weapon level 0..4 -> 1..5 slots
 	cpx power
-	bcs *+4
-	lda #CH_SLOT_ON
+	beq *+6
+	bcc *+4
+	lda #CH_SLOT
 	sta SCREEN+14*40+31,x
 	lda #7
 	sta $d800+14*40+31,x
@@ -682,6 +798,9 @@ msg_power:
 	.word $ffff
 msg_max:
 	scrText(MSG_ROW,15,1,"MAX POWER!")
+	.word $ffff
+msg_pdown:
+	scrText(MSG_ROW,15,8,"POWER DOWN")
 	.word $ffff
 msg_life:
 	scrText(MSG_ROW,14,10,"EXTRA LIFE!")

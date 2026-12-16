@@ -25,11 +25,14 @@
 .var F_SPARK0   = SPR_BASE+20
 .var F_SPARK2   = SPR_BASE+22
 .var F_BOSS_TL  = SPR_BASE+23
+.var F_PDOWN0   = SPR_BASE+27
+.var F_PDOWN1   = SPR_BASE+28
 
 // colours: everything yellow line-art on blue
 .var C_SPR      = 7
 .var C_SPARK    = 1
 .var C_HEART    = 10
+.var C_PDOWN    = 8                  // orange: avoid it!
 
 .var GROUND     = 213            // y where enemies and pickups land
 .var PLAYER_Y   = 222
@@ -68,6 +71,7 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS TR
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BL
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BR
+	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN0,    1, cb_item,  C_PDOWN)  // POWER DOWN
 
 game_sprite_anim_die:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
@@ -81,6 +85,7 @@ game_sprite_anim_die:
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
+	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_PDOWN)
 
 game_sprite_anim_walk:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP1+1,   3, cb_none,  C_SPR)
@@ -94,12 +99,13 @@ game_sprite_anim_walk:
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+1, F_BOSS_TL+1, 1, cb_none, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+2, F_BOSS_TL+2, 1, cb_none, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+3, F_BOSS_TL+3, 1, cb_none, C_SPR)
+	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN1+1,  8, cb_item,  C_PDOWN)
 
-//                PLY SKL POW HRT BAT BTL EYE B1  B2  B3  B4
+//                PLY SKL POW HRT BAT BTL EYE B1  B2  B3  B4  PDN
 model_hp:
-	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1,  0
 model_points:   // BCD
-	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0,  0
 
 /*
 	CALLBACKS
@@ -260,6 +266,11 @@ touch:
 	lda sprite_model_id,x
 	cmp #MODEL_HEART
 	beq heart
+	cmp #MODEL_PDOWN
+	bne !+
+	jsr power_down
+	jmp gone
+!:
 	lda #$05
 	jsr add_score
 	jsr power_up
@@ -348,8 +359,12 @@ enemy_damage: {
 	lda sprite_model_id,x
 	cmp #MODEL_BOSS_TL
 	bcs boss
-	dec sprite_hp,x
+	lda sprite_hp,x
+	sec
+	sbc dmg
 	beq kill
+	bcc kill
+	sta sprite_hp,x
 	lda #4                          // armour: flash white
 	sta sprite_flash,x
 	lda #SFX_CLINK
@@ -377,6 +392,13 @@ coin:
 	bne done
 	lda #7
 	sta coin_ctr
+	dec pdown_ctr                   // every 3rd capsule is a power-down
+	bne !+
+	lda #3
+	sta pdown_ctr
+	lda #MODEL_PDOWN
+	jmp spawn_item
+!:
 	lda #MODEL_POWER
 	jmp spawn_item
 done:
@@ -384,8 +406,12 @@ done:
 
 boss:
 	stx ed_save
-	dec boss_hp
+	lda boss_hp
+	sec
+	sbc dmg
 	beq boss_dead
+	bcc boss_dead
+	sta boss_hp
 	.for (var i=0;i<4;i++) {
 		ldy boss_ids+i
 		lda #3
@@ -418,6 +444,7 @@ boss_dead:
 	rts
 }
 ed_save:	.byte 0
+dmg:	.byte 1                         // damage of the bullet that hit
 
 /*
 	BOSS: four sprites (2x2) moving together. The top-left part drives the
@@ -629,25 +656,22 @@ check_press:
 	lda #0
 	sta pressed_time
 
-	ldy playerid
-	lda power
-	cmp #3
-	bcs double
-	lda sprite_pos_x_lo,y
-	clc
-	adc #7
-	jsr fire_bullet
-	jmp turn
-double:
-	lda sprite_pos_x_lo,y
-	clc
-	adc #3
-	jsr fire_bullet
+	ldx power                       // weapon table: kind and x offsets
+	lda weapon_kind,x
+	sta fb_kind
+	lda weapon_shots,x
+	sta ws_n
+	lda weapon_first,x
+	tax
+shot:
 	ldy playerid
 	lda sprite_pos_x_lo,y
 	clc
-	adc #11
+	adc weapon_dx,x
 	jsr fire_bullet
+	inx
+	dec ws_n
+	bne shot
 
 turn:
 	lda #SFX_SHOOT
@@ -665,15 +689,35 @@ none:
 	rts
 }
 
-fire_delay:     // frames between shots for power 0..5
-	.byte 11,10,9,8,7,6
+/*
+	WEAPONS, one per power level (0..4):
+	  0  one small shot          3  two separate shots
+	  1  one bigger shot         4  three separate shots
+	  2  one large shot (2 damage)
+*/
+.var MAX_POWER = 4
+fire_delay:     // frames between shots
+	.byte 11,10,10,9,9
+weapon_kind:    // 0 small, 1 medium, 2 large (chars.asm)
+	.byte 0,1,2,1,1
+weapon_shots:
+	.byte 1,1,1,2,3
+weapon_first:   // index in weapon_dx
+	.byte 0,1,2,3,5
+weapon_dx:      // x of each shot, from the ship's x (ship is 16 px wide)
+	.byte 7                         // small: centre
+	.byte 6                         // medium
+	.byte 4                         // large
+	.byte 0,12                      // two shots
+	.byte -6,6,18                   // three shots (outer ones may hit a wall)
+ws_n:	.byte 0
 
 // capsule collected
 power_up: {
 	lda #SFX_POWER
 	jsr sfx_play
 	lda power
-	cmp #5
+	cmp #MAX_POWER
 	bcs max
 	inc power
 	lda #<msg_power
@@ -682,6 +726,19 @@ power_up: {
 max:
 	lda #<msg_max
 	ldy #>msg_max
+	jmp show_msg
+}
+
+// power-down capsule collected
+power_down: {
+	lda #SFX_PDOWN
+	jsr sfx_play
+	lda power
+	beq !+
+	dec power
+!:
+	lda #<msg_pdown
+	ldy #>msg_pdown
 	jmp show_msg
 }
 
@@ -864,5 +921,6 @@ boss_dx:	.byte 0
 boss_dy:	.byte 0
 boss_count:	.byte 0
 coin_ctr:	.byte 7
+pdown_ctr:	.byte 3
 power:	.byte 0
 heart_ctr:	.byte 30

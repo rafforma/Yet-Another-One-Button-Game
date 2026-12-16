@@ -14,8 +14,19 @@ Made the top 5? Enter your 3 letters arcade style: **hold** to scroll A-Z, **tap
 - **Levels**: 6 hand-made stages, a boss every 3rd; then they loop, faster.
 
 Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, a 4-sprite boss.
-Shot enemies drop **power capsules** (faster fire, double shot from power 3; losing a life halves it)
-and sometimes a **heart** (extra life).
+Shot enemies drop capsules and sometimes a **heart** (extra life).
+
+### Weapons
+The POWER bar shows the weapon level (1-5 slots):
+
+1. one small shot
+2. one bigger shot
+3. one large energy ball (double damage)
+4. two separate shots at once
+5. three separate shots at once
+
+A yellow **power-up** capsule raises the level, an orange **power-down** capsule (arrow down)
+lowers it: dodge it by turning. Losing a life halves the level.
 
 ## Project layout
 - `game.asm` – main loop, sprite multiplexer, title / game over screens

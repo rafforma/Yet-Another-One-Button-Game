@@ -129,6 +129,20 @@ def capsule(frame):
             rows[y][3] = "#" if k == 0 else "."
     return ["".join(r) for r in rows]
 
+# power-down capsule: an arrow pointing down that moves (2 frames)
+def pdown(frame):
+    arrow = [
+        "#..##..#",
+        "#..##..#",
+        "#.####.#",
+        "#..##..#",
+    ]
+    rows = [".######.", "#......#"]
+    rows += (["#......#"] + arrow) if frame else (arrow + ["#......#"])
+    rows += ["#......#", "########", "#.#..#.#", "########", ".######."]
+    return rows
+
+
 HEART = [
     "..##...##..",
     ".####.####.",
@@ -404,6 +418,7 @@ def frames():
     f += [(f"SPARK{i}", sparkle(i), "white") for i in range(3)]
     for name, g in zip(("BOSS_TL", "BOSS_TR", "BOSS_BL", "BOSS_BR"), boss_parts()):
         f.append((name, g, "yellow"))
+    f += [("PDOWN0", grid(pdown(0), b, 8), "orange"), ("PDOWN1", grid(pdown(1), b, 8), "orange")]
     return f
 
 

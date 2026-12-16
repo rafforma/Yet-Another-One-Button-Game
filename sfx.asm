@@ -43,6 +43,7 @@
 .var SFX_BOSS_DIE  = 10
 .var SFX_CLEAR     = 11              // 11-14: jingle
 .var SFX_GAMEOVER  = 15              // 15-18: jingle
+.var SFX_PDOWN     = 19
 .var SFX_NONE      = -1
 
 sfx_table:
@@ -70,6 +71,7 @@ sfx_table:
 	sfxDef(2,  6, $21, $07, $00, $00, note(330),         0, 12, SFX_GAMEOVER+2)
 	sfxDef(2,  6, $21, $07, $00, $00, note(262),         0, 12, SFX_GAMEOVER+3)
 	sfxDef(2,  6, $21, $0b, $00, $00, note(131),     -$0004, 50, SFX_NONE)
+	sfxDef(2,  3, $21, $08, $00, $00, note(523),     -$0200, 16, SFX_NONE)    // PDOWN: falling
 .var SFX_SIZE = 12
 
 sfx_init: {
@@ -216,8 +218,9 @@ skip:
 su_x:	.byte 0
 voice_reg:	.byte 0,7,14
 
-sfx_lo:	.fill 19, <(sfx_table + i*SFX_SIZE)
-sfx_hi:	.fill 19, >(sfx_table + i*SFX_SIZE)
+.var SFX_COUNT = 20
+sfx_lo:	.fill SFX_COUNT, <(sfx_table + i*SFX_SIZE)
+sfx_hi:	.fill SFX_COUNT, >(sfx_table + i*SFX_SIZE)
 
 sv_timer:	.byte 0,0,0
 sv_prio:	.byte 0,0,0
