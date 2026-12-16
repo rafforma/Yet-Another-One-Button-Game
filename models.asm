@@ -264,6 +264,9 @@ cb_item: {
 	sta sprite_pos_y_lo,x
 	lda #0
 	sta sprite_dir_y,x
+	sta sprite_frame_delay,x        // landed: animation stops (the capsule
+	lda sprite_first_frame,x        // shine would look like still falling)
+	sta sprite_cur_frame,x
 	dec sprite_timeout,x
 	bne touch
 	lda #ANIM_DIE
