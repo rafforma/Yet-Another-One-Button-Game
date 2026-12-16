@@ -808,10 +808,10 @@ hud_spawn: {
 }
 
 hud_update: {
-	lda #C_HUD                      // white over the (yellow) boss
+	lda tm+C_HUD                    // white over the (yellow) boss
 	ldx boss_on
 	beq !+
-	lda #1
+	lda tm+1
 !:
 	ldx hud_ids
 	sta sprite_color,x

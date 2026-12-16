@@ -309,7 +309,8 @@ cell:
 put:
 	lda laser_ch
 	sta (zp_scr),y
-	lda laser_c
+	ldx laser_c
+	lda tm,x
 	sta (zp_col),y
 skip:
 	rts
@@ -462,7 +463,8 @@ src:	lda $ffff,y
 	cmp #32
 	beq clear
 	sta (zp_scr),y
-	lda boss_color
+	ldx boss_color
+	lda tm,x
 	sta (zp_col),y
 	jmp next
 clear:

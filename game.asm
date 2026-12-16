@@ -174,6 +174,7 @@ sprupdateflag:
 #import "levels.asm"
 #import "panels.asm"
 #import "chars.asm"
+#import "theme.asm"
 #import "boss.asm"
 #import "hof.asm"
 
@@ -365,7 +366,7 @@ irq1_d015value:
 	
 }*/
 main: {
-	lda #BG
+	lda tm+BG
 	sta 53280
 	sta 53281
 	jsr init_charset
@@ -425,7 +426,7 @@ play:
 	sta $d020
 	jmp flashdone
 noflash:
-	lda #BG
+	lda tm+BG
 	sta $d020
 flashdone:
 	
@@ -454,37 +455,41 @@ flashdone:
 }
 
 /*
-	TITLE SCREEN: press the button to play.
+	TITLE SCREEN: tap = next colour theme, hold = play.
 	After a while without input the hall of fame is shown.
 */
 .var ATTRACT_FRAMES = 400
+.var HOLD_START = 25                // frames held to start the game
 title_screen: {
 redraw:
 	lda #0
 	sta $d015
-	lda #BG
+	lda tm+BG
 	sta $d020
 	jsr clearscreen
 	jsr stars_init
 	jsr draw_walls
 	print(title_txt)
 	showHi(0,bank+$0400+22*40+22)
+	jsr draw_theme_name
 	
 	jsr wait_release
 	lda #0
 	sta idle
 	sta idle+1
+	sta t_hold
 loop:
 	jsr vblank
 	jsr stars_update
-	inc idle                        // blink "PRESS BUTTON"
+	inc idle                        // blink "HOLD TO PLAY"
 	lda idle
 	and #16
 	beq !+
-	lda #1
-	.byte $2c                       // bit abs: skip the next lda
+	lda tm+1
+	jmp blink
 !:
-	lda #3
+	lda tm+3
+blink:
 	.for (var k=0;k<12;k++) sta $d800+15*40+14+k
 	lda idle
 	bne !+
@@ -502,11 +507,27 @@ loop:
 	jsr getjoy
 	lda joy
 	and #$10
-	beq loop
+	beq released
+	inc t_hold                      // holding: start after HOLD_START
+	lda t_hold
+	cmp #HOLD_START
+	bne to_loop
 	lda #SFX_START
 	jsr sfx_play
 	jmp wait_release
+released:
+	lda t_hold
+	beq to_loop
+	lda #0                          // a tap: next colour theme
+	sta t_hold
+	lda #SFX_TAP
+	jsr sfx_play
+	jsr next_theme
+	jmp redraw
+to_loop:
+	jmp loop
 }
+t_hold:	.byte 0
 
 /*
 	NEW GAME
@@ -517,7 +538,7 @@ game_reset: {
 	sta msg_timer
 	lda #START_POWER
 	sta power
-	lda #BG
+	lda tm+BG
 	sta $d020
 	jsr clearscreen
 	jsr bullets_reset
@@ -655,6 +676,8 @@ next:
 	sta $0d
 	iny
 	lda ($02),y
+	tax                             // colour through the theme map
+	lda tm,x
 	sta pcol
 	
 	lda $02
@@ -688,6 +711,7 @@ endstr:
 done:
 	rts
 }
+sc_y:	.byte 0
 pcol:
 	.byte 0
 
@@ -782,7 +806,7 @@ game_over_screen: {
 	sta 53280	
 	ldx #4
 	jsr wait_frames
-	lda #BG
+	lda tm+BG
 	sta 53280	
 	ldx #4
 	jsr wait_frames
@@ -791,7 +815,7 @@ game_over_screen: {
 
 	lda #0
 	sta $d015                       // hide sprites behind the game over text
-	lda #BG
+	lda tm+BG
 	sta $d020
 
 	jsr bullets_reset
@@ -1260,6 +1284,10 @@ model_set_anim: {
 	iny
 	
 	lda ($06),y
+	sty sc_y                        // colour through the theme map
+	tay
+	lda tm,y
+	ldy sc_y
 	sta sprite_color,x
 	
 	/*lda ($06),y	
@@ -1579,7 +1607,7 @@ add_sprite_to_bucket:
 	lda sprite_flash,x              // colour, white while flashing
 	beq !+
 	dec sprite_flash,x
-	lda #1
+	lda tm+1
 	jmp setcol
 !:
 	lda sprite_color,x
@@ -2045,7 +2073,8 @@ title_txt:
 	scrText(3,14,7,"YET ANOTHER")
 	scrText(5,15,1,"ONE BUTTON")
 	scrText(6,18,1,"GAME")
-	scrText(15,14,1,"PRESS BUTTON")
+	scrText(15,14,1,"HOLD TO PLAY")
+	scrText(17,14,3,"TAP: COLOURS")
 	scrText(10,13,3,"PROGRAMMED BY")
 	scrText(11,14,7,"ANNINAGAMES")
 	scrText(22,13,3,"HI SCORE 0000")

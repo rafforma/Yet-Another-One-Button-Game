@@ -123,10 +123,8 @@ init_charset: {
 	lda $d016
 	ora #$10
 	sta $d016
-	lda #PANEL_D022
-	sta $d022
-	lda #PANEL_D023
-	sta $d023
+	lda theme_idx
+	jsr set_theme                   // $d020/$d021/$d022/$d023
 	rts
 }
 
@@ -212,6 +210,10 @@ row:
 	pla
 	tay
 	lda dp_csrc:col,y
+	and #7
+	tax
+	lda tm,x
+	ora #8
 	pha
 	tya
 	clc
@@ -276,22 +278,22 @@ draw_walls: {
 	ldy #10
 	lda #$a0
 	sta (zp_scr),y
-	lda #2
+	lda tm+2
 	sta (zp_col),y
 	iny
 	lda #CH_WALL_L
 	sta (zp_scr),y
-	lda #7
+	lda tm+7
 	sta (zp_col),y
 	ldy #28
 	lda #CH_WALL_R
 	sta (zp_scr),y
-	lda #7
+	lda tm+7
 	sta (zp_col),y
 	iny
 	lda #$a0
 	sta (zp_scr),y
-	lda #2
+	lda tm+2
 	sta (zp_col),y
 	dex
 	bpl !-
@@ -384,9 +386,9 @@ moved:
 	sta (zp_scr),y
 	lda star_spd,x
 	cmp #2
-	lda #1                          // fast stars white, slow ones purple
+	lda tm+1                        // fast stars white, slow ones purple
 	bcs !+                          // (colours 0-7 only: 8-15 are multicolour)
-	lda #4
+	lda tm+4
 !:
 	sta (zp_col),y
 skip:
@@ -673,7 +675,7 @@ cell:
 !:
 	lda pp_ch
 	sta (zp_scr),y
-	lda #7
+	lda tm+7
 	sta (zp_col),y
 out:
 	rts
@@ -843,7 +845,7 @@ draw:
 !:
 	jsr eb_char
 	sta (zp_scr),y
-	lda #1
+	lda tm+1
 	sta (zp_col),y
 skip:
 	ldx bu_i
@@ -964,7 +966,7 @@ draw_power: {
 		sty a+40
 		iny
 		sty a+41
-		lda #7
+		lda tm+7
 		sta c
 		sta c+1
 		sta c+40

@@ -214,10 +214,10 @@ next:
 	jsr flash_col
 	jmp setc
 normal:
-	lda #1
+	lda tm+1
 	ldx dr_r
 	bne setc
-	lda #7
+	lda tm+7
 setc:
 	sta pc
 	ldy #14                         // "1."
@@ -281,7 +281,7 @@ name_entry: {
 	clc
 	adc #COL_DELTA
 	sta zp_col+1
-	lda #7
+	lda tm+7
 	sta pc
 	ldy #0
 	lda score
@@ -379,10 +379,10 @@ flash_col: {
 	lda sh_frame
 	and #8
 	beq !+
-	lda #7
+	lda tm+7
 	rts
 !:
-	lda #1
+	lda tm+1
 	rts
 }
 
