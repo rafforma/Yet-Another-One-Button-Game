@@ -163,7 +163,8 @@ sprupdateflag:
 .var freq=50;
 .var timeline=100;
 game_spanw_pt:
-	.for(var i=0;i<250;i++) {
+	.var level_len = cmdLineVars.containsKey("shortlevel") ? 6 : 250   // test builds only
+	.for(var i=0;i<level_len;i++) {
 		
 			spawnAt(timeline,MODEL_ENEMY,(50+11*8)+random()*(11*8),21)
 
@@ -259,6 +260,12 @@ cont:
 	cmp ($04),y		
 	bne !+
 	
+	lda game_mode
+	beq loop_timeline
+	lda #1
+	sta stage_done
+	rts
+loop_timeline:
 	lda #0
 	sta game_time_hi
 	sta game_time_lo	
@@ -343,12 +350,42 @@ L2:
 
 
 
+// Test builds only: java -jar KickAss.jar game.asm :autoplay=1 [:levels=1]
+// simulates the button (held 40 of every 64 frames).
+.var AUTOPLAY = cmdLineVars.containsKey("autoplay")
+.var START_MODE = cmdLineVars.containsKey("levels") ? 1 : 0
 getjoy: {
+.if (AUTOPLAY) {
+	inc autoc
+	lda autoc
+	and #63
+	cmp #40
+	lda #0
+	bcs !+
+	lda #$10
+!:
+	sta joy
+	rts
+autoc:
+	.byte 0
+}
 	lda     #$FF
 	sta     $DC00
 	lda     $DC00
 	eor     #$FF
+	and     #$1f
 	sta     joy
+	lda     #$7f                    // keyboard column 7: SPACE (also port 1 fire)
+	sta     $DC00
+	lda     $DC01
+	and     #$10
+	bne     !+
+	lda     joy
+	ora     #$10
+	sta     joy
+!:
+	lda     #$FF
+	sta     $DC00
 	rts
 }
 
@@ -479,32 +516,22 @@ irq1_d015value:
 	
 }*/
 main: {
-		
-	ldx #0
-	
-	
 	lda #0
 	sta 53280
-	lda #0
 	sta 53281
 	
 	lda $dd02
-    ora #3
-	sta $dd02     //               ; Make sure CIA#2 lines set to OUTPUT
+	ora #3
+	sta $dd02                       // CIA#2 lines set to OUTPUT
 	lda $dd00
 	and #%11111100
-	ora #1           //          ;  Bank #1, $4000-$7FFF, 16384-32767.
+	ora #1                          // VIC bank 2: $8000-$bfff
 	sta $dd00 
-		
-		
-	//lda #$18	
-	//sta $d018
 
 	lda #$13
 	sta $d011
 	
 	ldy #0
-
 copysprite:
 	lda sprites,y
 	sta bank,y
@@ -514,84 +541,34 @@ copysprite:
 	sta bank+$200,y
 	lda sprites+$300,y
 	sta bank+$300,y
-
 	iny 	
 	bne copysprite
 	
-	
-	jsr clearscreen
-	//jsr drawlevel
-	//jsr copyscreen
-	
-	lda #MODEL_PLAYER
-	jsr model_alloc
-	sta playerid
-	tay
-	
-
-	lda #20*8
-	sta sprite_pos_x_lo,y
-	lda #28*8
-	sta sprite_pos_y_lo,y
-		
-	//lda #music.startSong-1	
-	//lda #0
-	//jsr music.init
-	
-	
-	/*
-		test show sprite
-	*/
 	lda #0
 	sta $D027
-	//lda #$ff
-	//sta 53276
-	/*.for (var i=0;i<3;i++) {
-		
-		putsprite(60+25*7,60+i*60)
-		putsprite(60+25*6,60+i*60)
-		putsprite(60+25*5,60+i*60)
-		putsprite(60+25*4,60+i*60)			
-		putsprite(60+25*3,60+i*60)			
-//		putsprite(60+25*2,60+i*60)			
-//		putsprite(60+25*1,60+i*60)					
-//		putsprite(60+25*0,60+i*60)					
-	} */
-		
-	
-	lda #0
-	sta $d021
-
-	lda #<level_1
-	sta $02
-	lda #>level_1
-	sta $03
-	jsr draw_room
-	jsr draw_hud
+	sta $d015
 	
 	jsr initraster
+
+title:
+	jsr title_screen
+	jsr game_reset
+
 mainloop:
-	
 	lda sprupdateflag
 	bne mainloop
 	
 	lda gameover
-	beq !+
-	jsr mygameover
-!:
-	lda game_idx_lo
-	sta $04
-	lda game_idx_hi
-	sta $05
-	
-	ldy #1
-	lda ($04),y
-	sta v1
-	
-	ldy #0	
-	lda ($04),y
-	sta v1+1
-		
+	beq not_over
+	jsr game_over_screen
+	jmp title
+not_over:
+	lda stage_done                  // levels mode: timeline finished,
+	beq play                        // wait for the last enemy to go
+	jsr count_enemies
+	bne play
+	jsr next_stage
+play:
 	printhex(bank+$0400+3*40+31,score);
 	lda lives
 	ora #$30
@@ -607,9 +584,6 @@ noflash:
 	lda #0
 	sta $d020
 flashdone:
-
-	
-	
 	
 	jsr model_update
 	jsr sprite_update	
@@ -628,13 +602,369 @@ flashdone:
 	bne *+5
 }
 	jsr game_put_enemy
-	
-	
-	
-l1:
 	jmp mainloop
+}
+
+/*
+	TITLE SCREEN
+	one button: tap = change mode, hold = start
+*/
+.var HOLD_FRAMES = 32
+title_screen: {
+	lda #0
+	sta $d015
+	sta $d020
+	jsr clearscreen
+	print(title_txt)
+	showHi(0,bank+$0400+22*40+23)
+	showHi(1,bank+$0400+23*40+23)
+	
+	jsr wait_release
+	lda #0
+	sta hold
+loop:
+	jsr vblank
+	jsr draw_mode
+	jsr getjoy
+	lda joy
+	and #$10
+	beq released
+	inc hold
+	lda hold
+	cmp #HOLD_FRAMES
+	bcc loop
+	jsr draw_mode                   // show the full bar
+	jsr wait_release
+	rts
+released:
+	lda hold
+	beq loop
+	lda #0
+	sta hold
+	lda game_mode
+	eor #1
+	sta game_mode
+	jmp loop
+}
+
+draw_mode: {
+	lda game_mode
+	bne m1
+	lda #$3e                        // '>'
+	sta bank+$0400+11*40+15
+	lda #32
+	sta bank+$0400+13*40+15
+	lda #1
+	sta c_end
+	lda #11
+	sta c_lev
+	jmp colors
+m1:
+	lda #32
+	sta bank+$0400+11*40+15
+	lda #$3e
+	sta bank+$0400+13*40+15
+	lda #11
+	sta c_end
+	lda #1
+	sta c_lev
+colors:
+	lda #1
+	sta $d800+11*40+15
+	sta $d800+13*40+15
+	ldx #6
+!:
+	lda c_end
+	sta $d800+11*40+17,x
+	lda c_lev
+	sta $d800+13*40+17,x
+	dex
+	bpl !-
+	
+	lda hold                        // hold progress bar, 8 cells
+	lsr
+	lsr
+	sta tmpw
+	ldx #0
+bar:
+	cpx tmpw
+	bcs empty
+	lda #$a0                        // solid block
+	jmp put
+empty:
+	lda #$64                        // thin line
+put:
+	sta bank+$0400+16*40+16,x
+	lda #7
+	sta $d800+16*40+16,x
+	inx
+	cpx #8
+	bne bar
 	rts
 }
+
+/*
+	NEW GAME
+*/
+game_reset: {
+	lda #0
+	sta $d015
+	sta $d020
+	jsr clearscreen
+	
+	lda #0
+	sta game_time_hi
+	sta game_time_lo	
+	sta sprite_count
+	sta bucketIdx
+	sta score
+	sta score+1
+	sta gameover
+	sta sprite_first_free
+	sta hit_flash
+	sta stage_done
+	sta nspawn
+	sta nspawn+1
+	lda #3
+	sta lives
+	lda #1
+	sta stage
+	
+	lda #<game_spanw_pt
+	sta game_idx_lo
+	lda #>game_spanw_pt
+	sta game_idx_hi
+	
+	ldy #0	
+	ldx #1
+!:	
+	txa
+	sta sprite_free_list,y
+	lda #0
+	sta sprite_state,y
+	inx
+	iny 
+	cpy #max_sprites
+	bne !-
+	
+	lda #MODEL_PLAYER
+	jsr model_alloc
+	sta playerid
+	tay
+	lda #20*8
+	sta sprite_pos_x_lo,y
+	lda #28*8
+	sta sprite_pos_y_lo,y
+	
+	lda #<level_1
+	sta $02
+	lda #>level_1
+	sta $03
+	jsr draw_room
+	jsr draw_hud
+	
+	lda game_mode
+	bne levels
+	print(hud_endless_txt)
+	jsr wait_release
+	rts
+levels:
+	print(hud_stage_txt)
+	jsr wait_release
+	jsr stage_banner
+	rts
+}
+
+/*
+	LEVELS MODE
+*/
+stage_banner: {
+	print(banner_stage_txt)
+	printbcd2(bank+$0400+11*40+22,stage)
+	ldx #100
+	jsr wait_frames
+	jmp clear_banner
+}
+
+next_stage: {
+	print(banner_clear_txt)
+	ldx #100
+	jsr wait_frames
+	jsr clear_banner
+	
+	sed
+	lda stage
+	clc
+	adc #1
+	sta stage
+	cld
+	printbcd2(bank+$0400+11*40+31,stage)
+	
+	lda #0
+	sta game_time_hi
+	sta game_time_lo
+	sta stage_done
+	lda #<game_spanw_pt
+	sta game_idx_lo
+	lda #>game_spanw_pt
+	sta game_idx_hi
+	jmp stage_banner
+}
+
+clear_banner: {
+	ldx #15
+	lda #32
+!:
+	sta bank+$0400+11*40+12,x
+	dex
+	bpl !-
+	rts
+}
+
+// A = number of live enemies, Z set when none
+count_enemies: {
+	ldx #0
+	ldy #0
+next:
+	lda sprite_state,x
+	beq skip
+	lda sprite_type,x
+	cmp #TYPE_ENEMY
+	bne skip
+	iny
+skip:
+	inx
+	cpx #max_sprites
+	bne next
+	tya
+	rts
+}
+
+/*
+	UTILITIES
+*/
+wait_frames: {
+!:
+	jsr vblank
+	dex
+	bne !-
+	rts
+}
+
+wait_release: {
+!:
+	jsr vblank
+	jsr getjoy
+	lda joy
+	and #$10
+	bne !-
+	rts
+}
+
+wait_press: {
+!:
+	jsr vblank
+	jsr getjoy
+	lda joy
+	and #$10
+	beq !-
+	rts
+}
+
+// print a table of scrText() entries pointed by $02/$03
+print_strings: {
+next:
+	ldy #0
+	lda ($02),y
+	sta $0a
+	sta $0c
+	iny
+	lda ($02),y
+	cmp #$ff
+	beq done
+	pha
+	clc
+	adc #>(bank+$0400)
+	sta $0b
+	pla
+	clc
+	adc #$d8
+	sta $0d
+	iny
+	lda ($02),y
+	sta pcol
+	
+	lda $02
+	clc
+	adc #3
+	sta $02
+	lda $03
+	adc #0
+	sta $03
+	
+	ldy #0
+chr:
+	lda ($02),y
+	cmp #$ff
+	beq endstr
+	sta ($0a),y
+	lda pcol
+	sta ($0c),y
+	iny
+	bne chr
+endstr:
+	iny
+	tya
+	clc
+	adc $02
+	sta $02
+	lda $03
+	adc #0
+	sta $03
+	jmp next
+done:
+	rts
+}
+pcol:
+	.byte 0
+
+.macro print(tbl) {
+	lda #<tbl
+	sta $02
+	lda #>tbl
+	sta $03
+	jsr print_strings
+}
+
+.macro scrText(row,col,color,txt) {
+	.word row*40+col
+	.byte color
+	.text txt
+	.byte $ff
+}
+
+.macro printbcd2(addr,val) {
+	lda val
+	lsr
+	lsr
+	lsr
+	lsr
+	ora #$30
+	sta addr
+	lda val
+	and #$0f
+	ora #$30
+	sta addr+1
+}
+
+.macro showHi(mode,addr) {
+	lda hiscore_hi+mode
+	sta hi_show
+	lda hiscore_lo+mode
+	sta hi_show+1
+	printhex(addr,hi_show)
+}
+
 .macro check_hw_sp(id) {
 	lda sprite_w_count
 	cmp #id
@@ -677,31 +1007,23 @@ f_raster_2:
 
 gmt:
 	.byte 0
-mygameover: {
-
-
+game_over_screen: {
 	lda #8                          // slow red border flash (photosensitivity-safe)
 	sta gmt
 !:	
 	lda #2
 	sta 53280	
-	jsr vblank 
-	jsr vblank 
-	jsr vblank 
-	jsr vblank 
+	ldx #4
+	jsr wait_frames
 	lda #0
 	sta 53280	
-	jsr vblank 
-	jsr vblank 
-	jsr vblank 
-	jsr vblank 
-	
+	ldx #4
+	jsr wait_frames
 	dec gmt
 	bne !-
 
 	lda #0
 	sta $d015                       // hide sprites behind the game over text
-	lda #0
 	sta $d020
 	lda lives                       // refresh HUD: show the final 0 lives
 	ora #$30
@@ -713,79 +1035,43 @@ mygameover: {
 	sta $03
 	jsr draw_room
 	
-	printhex(bank+$0400+14*40+18,score);
+	printhex(bank+$0400+11*40+18,score);
 	
+	// high score for the current mode
+	lda #0
+	sta newrec
+	ldx game_mode
+	lda score
+	cmp hiscore_hi,x
+	bcc nonew
+	bne isnew
+	lda score+1
+	cmp hiscore_lo,x
+	bcc nonew
+	beq nonew
+isnew:
+	lda score
+	sta hiscore_hi,x
+	lda score+1
+	sta hiscore_lo,x
+	inc newrec
+nonew:
+	lda hiscore_hi,x
+	sta hi_show
+	lda hiscore_lo,x
+	sta hi_show+1
+	printhex(bank+$0400+16*40+18,hi_show);
+	
+	lda newrec
+	beq !+
+	print(newrec_txt)
 !:
-	jsr getjoy	
-	lda joy            
-	and #$10
-	beq !-
-	
-	
-
-!:
-	jsr getjoy	
-	lda joy            
-	and #$10
-	bne !-
-
-
-	lda #0
-	sta game_time_hi
-	sta game_time_lo	
-	sta sprite_count
-	sta bucketIdx
-	sta score
-	sta score+1
-
-	
-	lda #<game_spanw_pt
-	sta game_idx_lo
-	lda #>game_spanw_pt
-	sta game_idx_hi
-	
-	lda #0
-	sta gameover
-	sta sprite_first_free
-	sta hit_flash
-	lda #3
-	sta lives
-	
-	lda #<	level_1
-	sta $02
-	lda #>	level_1
-	sta $03
-	jsr draw_room	
-	
-
-	ldy #0	
-	ldx #1
-!:	
-	txa
-	sta sprite_free_list,y
-	
-	lda #0
-	sta sprite_state,y
-	inx
-	iny 
-	cpy #max_sprites
-	bne !-
-	
-	lda #MODEL_PLAYER
-	jsr model_alloc
-	sta playerid
-	tay
-	
-
-	lda #20*8
-	sta sprite_pos_x_lo,y
-	lda #28*8
-	sta sprite_pos_y_lo,y
-
-	
+	jsr wait_release
+	jsr wait_press
+	jsr wait_release
 	rts
-
 }
+
 calc_raster: {
 
 	lda #$60
@@ -2202,6 +2488,10 @@ draw_hud: {
 	inx
 	cpx #5
 	bne !-
+	printhex(bank+$0400+3*40+31,score);
+	lda lives
+	ora #$30
+	sta bank+$0400+7*40+31
 	rts
 }
 
@@ -2210,6 +2500,35 @@ hud_score_txt:
 	.text "SCORE"
 hud_lives_txt:
 	.text "LIVES"
+
+title_txt:
+	scrText(4,14,7,"YET ANOTHER")
+	scrText(6,12,3,"ONE BUTTON GAME")
+	scrText(11,17,1,"ENDLESS")
+	scrText(13,17,1,"LEVELS")
+	scrText(19,12,15,"TAP:  CHANGE MODE")
+	scrText(20,12,15,"HOLD: START")
+	scrText(22,11,12,"HI ENDLESS  0000")
+	scrText(23,11,12,"HI LEVELS   0000")
+	.word $ffff
+hud_endless_txt:
+	scrText(10,31,15,"MODE")
+	scrText(11,31,1,"ENDLESS")
+	.word $ffff
+hud_stage_txt:
+	scrText(10,31,15,"STAGE")
+	scrText(11,31,1,"01")
+	.word $ffff
+banner_stage_txt:
+	scrText(11,16,7,"STAGE 01")
+	.word $ffff
+banner_clear_txt:
+	scrText(11,14,7,"STAGE CLEAR")
+	.word $ffff
+newrec_txt:
+	scrText(18,14,7,"NEW RECORD!")
+	.word $ffff
+
 
 level_1:
 	.text "X                X"
@@ -2223,9 +2542,9 @@ level_1:
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"	
-	.text "X  YET ANOTHER   X"
-	.text "X  ONE BUTTON    X"
-	.text "X     GAME       X"
+	.text "X                X"
+	.text "X                X"
+	.text "X                X"
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
@@ -2244,22 +2563,22 @@ gameover_r:
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
-	.text "X                X"
-	.text "X                X"
 	.text "X   GAME OVER    X"
 	.text "X                X"
-	.text "X  PRESS BUTTON  X"
 	.text "X                X"
 	.text "X   YOUR SCORE   X"
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
+	.text "X   HIGH SCORE   X"
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
 	.text "X                X"
+	.text "X                X"
+	.text "X  PRESS BUTTON  X"
 	.text "X                X"
 	.text "X                X"
 	
@@ -2471,6 +2790,28 @@ score:
 lives:
 	.byte 3
 hit_flash:
+	.byte 0
+game_mode:                          // 0 = endless, 1 = levels
+	.byte START_MODE
+stage:                              // BCD
+	.byte 1
+stage_done:
+	.byte 0
+hiscore_hi:                         // BCD, indexed by game_mode
+	.byte 0,0
+hiscore_lo:
+	.byte 0,0
+hi_show:
+	.word 0
+newrec:
+	.byte 0
+hold:
+	.byte 0
+tmpw:
+	.byte 0
+c_end:
+	.byte 0
+c_lev:
 	.byte 0
 nspawn:
 	.word 0
