@@ -24,7 +24,8 @@
 
 boss_start: {
 	jsr ships_clear                 // the big ships use the boss characters:
-	jsr panel_chars                 // put them back
+	jsr panel_chars                 // put them back, in both charsets
+	jsr charset_dup
 	lda #BS_ENTER
 	sta boss_on
 	lda #BOSS_TOP-BOSS_H

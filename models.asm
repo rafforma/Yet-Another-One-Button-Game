@@ -24,7 +24,8 @@
 .var F_EXPL4    = SPR_BASE+19
 .var F_SPARK0   = SPR_BASE+20
 .var F_SPARK2   = SPR_BASE+22
-.var F_BOSS_TL  = SPR_BASE+23
+.var F_TURRET0  = SPR_BASE+23        // big ships: turret (2 frames), core (2)
+.var F_CORE0    = SPR_BASE+25
 .var F_PDOWN0   = SPR_BASE+27
 .var F_PDOWN1   = SPR_BASE+28
 .var F_HUD_L    = SPR_BASE+29        // "Lives" + 1 digit, drawn by hud_update
@@ -74,11 +75,12 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS (char boss: timeline marker only)
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SWOOP L
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SWOOP R
-	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BR
+	modelDef(TYPE_ENEMY,  F_TURRET0, F_TURRET0,   1, cb_part,  C_SPR)    // TURRET (big ships)
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN0,    1, cb_item,  C_PDOWN)  // POWER DOWN
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)    // HUD LIVES
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)    // HUD SCORE
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)    // HUD LEVEL
+	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0,     1, cb_part,  C_SPR)    // CORE (big ships)
 
 game_sprite_anim_die:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
@@ -91,11 +93,12 @@ game_sprite_anim_die:
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
-	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_part,  C_SPR)
 	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_part,  C_SPR)
 
 game_sprite_anim_walk:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP1+1,   3, cb_none,  C_SPR)
@@ -105,20 +108,21 @@ game_sprite_anim_walk:
 	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    6, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BEETLE0, F_BEETLE1+1, 8, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EYE0,    F_EYE1+1,    8, cb_enemy, C_SPR)
-	modelDef(TYPE_ENEMY,  F_BOSS_TL,   F_BOSS_TL,   1, cb_none, C_SPR)
+	modelDef(TYPE_ENEMY,  F_SKULL0,  F_SKULL0,    1, cb_none,  C_SPR)    // (boss marker)
 	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    5, cb_enemy, C_SPR)    // SWOOP L
 	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    5, cb_enemy, C_SPR)    // SWOOP R
-	modelDef(TYPE_ENEMY,  F_BOSS_TL+3, F_BOSS_TL+3, 1, cb_none, C_SPR)
+	modelDef(TYPE_ENEMY,  F_TURRET0, F_TURRET0+2, 6, cb_part,  C_SPR)    // TURRET
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN1+1,  8, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
+	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0+2,   8, cb_part,  C_SPR)    // CORE
 
-//                PLY SKL POW HRT BAT BTL EYE BOS SWL SWR  -  PDN
-model_hp:
-	.byte          0,  1,  0,  0,  1,  3,  2,  1,  2,  2,  1,  0,  0,  0,  0
+//                PLY SKL POW HRT BAT BTL EYE BOS SWL SWR TUR PDN HUD HUD HUD COR
+model_hp:       // (turrets and cores: hp from the ship's part table)
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  2,  2,  1,  0,  0,  0,  0,  1
 model_points:   // BCD
-	.byte          0,  1,  0,  0,  2,  3,  3,  0,  4,  4,  0,  0,  0,  0,  0
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  4,  4,$10,  0,  0,  0,  0,$30
 
 /*
 	CALLBACKS
@@ -729,6 +733,10 @@ next:
 	bne skip
 	lda sprite_model_id,x
 	cmp #MODEL_BOSS_TL
+	beq skip
+	cmp #MODEL_TURRET               // the big ships' parts stay
+	beq skip
+	cmp #MODEL_CORE
 	beq skip
 	lda sprite_anim_id,x
 	cmp #ANIM_DIE

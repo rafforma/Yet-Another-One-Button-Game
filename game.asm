@@ -53,6 +53,8 @@ BasicUpstart2(main)
 .var MODEL_BOSS_TL=7                // timeline marker of the character boss
 .var MODEL_SWOOP_L=8                // arcade: curved path from the left
 .var MODEL_SWOOP_R=9                // and its mirror from the right
+.var MODEL_TURRET=10                // big ships: turret and core sprites
+.var MODEL_CORE=15
 .var MODEL_SHIP0=16                 // timeline markers: big ships 16 + type
 .var MODEL_PDOWN=11
 .var MODEL_HUD_L=12
@@ -465,6 +467,7 @@ flashdone:
 	jsr ships_update
 	jsr msg_update
 	jsr draw_power
+	jsr ships_sync                  // big ships: flip in the lower border
 	
 .if (flagpause) {
 	lda pause

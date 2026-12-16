@@ -9,11 +9,14 @@
 > ship can't be hit.
 > Big character ships (`bigships.asm`, `tools/make_ships.py`) scroll down one
 > pixel every 2 frames: the 8 shifted phases are precomputed (at $9000) and
-> copied into reserved characters (the boss's ones). Types: frigate 3x4
-> (destroyed whole), bunker 3x4 (armoured, two turrets), cruiser 3x8 (two
-> turrets and a core). Turrets fire and can be destroyed; when every core is
-> gone the ship explodes; the hull stops bullets. Several can come down side
-> by side.
+> copied into reserved characters (the boss's ones) of the hidden charset
+> ($a000 / $a800); $d018 flips in the lower border, no tearing. The hull is
+> background: no collisions, bullets fly over it. Turrets and cores are
+> sprites fixed to the ship: they fire, get hit and touch the player. Types:
+> frigate 3x4 (an armed core: destroyed whole), bunker 3x4 (two turrets, can't
+> be destroyed), cruiser 3x8 (two turrets and a core). A destroyed part leaves
+> black cells; when every core is gone the ship explodes. Several can come
+> down side by side.
 
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.

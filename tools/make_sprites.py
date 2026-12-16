@@ -393,6 +393,40 @@ def boss_parts():
     ]
 
 
+# arcade prototype: turret and core of the big ships, centred on (12, 10)
+def part_frames():
+    def blank():
+        return [[0] * W for _ in range(H)]
+
+    def disc(g, cx, cy, r, v=1):
+        for y in range(H):
+            for x in range(W):
+                if (x - cx) ** 2 + (y - cy) ** 2 <= r * r + r:
+                    g[y][x] = v
+
+    def turret(flash):
+        g = blank()
+        disc(g, 12, 9, 6)
+        disc(g, 12, 9, 4, 0)
+        disc(g, 12, 9, 2)
+        for y in range(14, 20):            # barrel, pointing down
+            g[y][11] = g[y][13] = 1
+            g[y][12] = 1 if flash and y > 16 else 0
+        g[19][12] = 1
+        return g
+
+    def core(k):
+        g = blank()
+        r = 5 + k
+        for y in range(H):
+            for x in range(W):
+                d = abs(x - 12) + abs(y - 10)
+                if d == r or d == r - 3 or d <= 1:
+                    g[y][x] = 1
+        return g
+    return [turret(False), turret(True), core(0), core(2)]
+
+
 # ---------------------------------------------------------------- frame list
 # (name, grid, preview colour) -- order == F_* constants in game.asm
 def frames():
@@ -416,7 +450,7 @@ def frames():
     ]
     f += [(f"EXPL{i}", explosion(i), "yellow") for i in range(5)]
     f += [(f"SPARK{i}", sparkle(i), "white") for i in range(3)]
-    for name, g in zip(("BOSS_TL", "BOSS_TR", "BOSS_BL", "BOSS_BR"), boss_parts()):
+    for name, g in zip(("TURRET0", "TURRET1", "CORE0", "CORE1"), part_frames()):
         f.append((name, g, "yellow"))
     f += [("PDOWN0", grid(pdown(0), b, 8), "orange"), ("PDOWN1", grid(pdown(1), b, 8), "orange")]
     f += hud_frames()

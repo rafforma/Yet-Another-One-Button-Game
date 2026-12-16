@@ -116,6 +116,7 @@ init_charset: {
 	dey
 	bpl !-
 	jsr panel_chars
+	jsr charset_dup
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
 	// multicolour characters: only cells with colour RAM 8-15 (the side
@@ -403,6 +404,49 @@ star_col:	.fill NSTARS,0
 star_y:	.fill NSTARS,0
 star_spd:	.fill NSTARS,0
 
+// A = character under a bullet: Z set if it is a big ship's hull (only
+// while there are ships: the boss uses the same characters). Keeps A, X, Y.
+over_ship: {
+	stx os_x
+	sta os_a
+	ldx ships_on
+	beq no
+	tax
+	lda ship_flag,x
+	beq no
+	lda os_a
+	ldx os_x
+	cmp os_a                        // Z = 1
+	rts
+no:
+	lda os_a
+	ldx os_x
+	cmp #$ff                        // never a ship code: Z = 0 (A < $ff)
+	rts
+}
+os_x:	.byte 0
+os_a:	.byte 0
+
+// the second charset ($a800), the same as the first: the big ships write
+// their next phase in the hidden one (bigships.asm)
+charset_dup: {
+	sei                             // the CPU reads BASIC ROM at $a000:
+	lda #$36                        // switch it off to read the charset
+	sta $01
+	ldy #0
+!:
+	.for (var pg=0;pg<8;pg++) {
+		lda CHARSET+pg*$100,y
+		sta CHARSET+$800+pg*$100,y
+	}
+	iny
+	bne !-
+	lda #$37
+	sta $01
+	cli
+	rts
+}
+
 /*
 	PLAYER BULLETS
 	position: column + x offset (0..3, 2 pixels each) + y in half chars
@@ -607,8 +651,7 @@ hit_loop:
 	jmp skip
 
 draw:
-	lda boss_on                     // entering a boss / big ship character
-	ora ships_on
+	lda boss_on                     // entering a boss character: a hit
 	beq plain
 	ldx bu_i
 	lda pb_hy,x
@@ -618,25 +661,9 @@ draw:
 	ldy pb_col,x
 	lda (zp_scr),y
 	tax
-	lda boss_on
-	beq ship
 	lda boss_flag,x
 	beq plain
 	jsr boss_hit
-	ldx bu_i
-	lda #0
-	sta pb_on,x
-	jmp skip
-ship:
-	lda ship_flag,x
-	beq plain
-	ldx bu_i
-	lda pb_col,x
-	sta sh_col
-	lda pb_hy,x
-	lsr
-	sta sh_row
-	jsr ship_hit
 	ldx bu_i
 	lda #0
 	sta pb_on,x
@@ -696,6 +723,8 @@ cell:
 	lda (zp_scr),y
 	cmp #32
 	beq !+
+	jsr over_ship                   // flies over the big ships' hulls
+	beq !+
 	and #$f8
 	cmp #CH_STAR
 	bne out                         // text there: stay invisible
@@ -710,9 +739,8 @@ erase:
 	lda (zp_scr),y
 	cmp pp_ch
 	bne out
-	lda #32
-	sta (zp_scr),y
-	rts
+	lda pp_row                      // the ship's character back, or space
+	jmp ship_under
 }
 pp_x:	.byte 0
 pp_row:	.byte 0
@@ -841,8 +869,9 @@ next:
 	jsr eb_char
 	cmp (zp_scr),y
 	bne !+
-	lda #32
-	sta (zp_scr),y
+	lda eb_hy,x                     // the ship's character back, or space
+	lsr
+	jsr ship_under
 !:
 	lda eb_vl,x                     // sideways (aimed / fan bullets)
 	ora eb_vh,x
@@ -919,6 +948,8 @@ draw:
 	lda (zp_scr),y
 	cmp #32
 	beq !+
+	jsr over_ship
+	beq !+
 	and #$f8
 	cmp #CH_STAR
 	bne skip
@@ -965,8 +996,9 @@ next:
 	jsr eb_char
 	cmp (zp_scr),y
 	bne !+
-	lda #32
-	sta (zp_scr),y
+	lda eb_hy,x
+	lsr
+	jsr ship_under
 !:
 	lda #0
 	sta eb_on,x

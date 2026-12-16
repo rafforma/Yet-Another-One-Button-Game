@@ -2,16 +2,19 @@
 	BIG SHIPS (arcade prototype): ships made of characters (tools/
 	make_ships.py) that scroll down one pixel every 2 frames.
 
-	All the ships share the scroll phase (0..7): every step the current
-	phase of each type on screen is copied into its reserved characters
-	(the screen doesn't change); when the phase goes back to 0 every ship
-	is redrawn one row lower. Ships of the same type, side by side too,
-	use the same characters.
+	SCROLL: all the ships share the phase (0..7). Every step the new phase
+	of each type on screen is copied into its characters in the HIDDEN
+	charset (two copies: $a000 and $a800); at the end of the frame, in the
+	lower border, $d018 shows it (no tearing) and, when the phase is back
+	to 0, every ship is redrawn one row lower. Ships of the same type, also
+	side by side, use the same characters.
 
-	A ship is made of parts (ship_parts_N): TURRETs fire and can be
-	destroyed, the ship goes on; when every CORE is destroyed the whole
-	ship explodes. The hull stops the bullets. The cells of a destroyed
-	part turn black, of a hit one flash yellow.
+	The HULL is background: no collisions, bullets fly over it (they put
+	the ship's character back when they leave, ship_under). The PARTS are
+	sprites fixed to the ship (MODEL_TURRET / MODEL_CORE, cb_part): they
+	are hit, fire (kind bit 1) and touch the player. A destroyed part
+	leaves black cells; when every core (kind bit 0) is gone the whole ship
+	explodes; a ship without cores can't be destroyed.
 
 	The characters are the boss's: boss_start puts the boss back.
 */
@@ -20,24 +23,26 @@
 .var MAXS       = 4
 .var SHIP_TOP   = 2                 // first row (rows 0-1: power bar)
 .var SHIP_BOT   = 24
-.var SHIP_FIRE  = 70                // frames between turret volleys
+.var SHIP_FIRE  = 70                // frames between two shots of a part
 .var zp_src     = $f7
 .var zp_dst     = $f9
+.var D018_A     = $18               // screen +$0400, charset +$2000
+.var D018_B     = $1a               // screen +$0400, charset +$2800
 
 s_on:	.fill MAXS, 0
 s_type:	.fill MAXS, 0
 s_col:	.fill MAXS, 0
 s_row:	.fill MAXS, 0                  // signed: above the screen at first
 s_pol:	.fill MAXS, 0
-s_fire:	.fill MAXS, 0
-s_alt:	.fill MAXS, 0
-s_flash:	.fill MAXS, 0
-s_fpart:	.fill MAXS, 0
-s_php:	.fill MAXS*SHIP_MAXPARTS, 0    // hp of every part, 0 = destroyed
+s_php:	.fill MAXS*SHIP_MAXPARTS, 0    // 0 = part destroyed
 slot_base:	.fill MAXS, i*SHIP_MAXPARTS
 ships_on:	.byte 0                    // ships on screen
 sc_t:	.byte 0
-sc_phase:	.byte 0
+sc_phase:	.byte 0                    // phase of the hidden charset
+sc_shown:	.byte 0                    // phase on screen
+cs_hidden:	.byte 8                    // + to the high byte: hidden charset
+sync_flip:	.byte 0                    // a new phase waits for the border
+sync_move:	.byte 0                    // and the ships go one row down
 
 ships_clear: {
 	ldx #MAXS-1
@@ -52,6 +57,12 @@ next:
 	bpl !-
 	lda #0
 	sta ships_on
+	sta sync_flip
+	sta sync_move
+	lda #D018_A                     // charset A on screen, B hidden
+	sta $d018
+	lda #8
+	sta cs_hidden
 	rts
 }
 
@@ -70,6 +81,12 @@ ship_spawn: {
 	ldx ss_x
 	rts
 found:
+	stx ss_slot
+	lda ships_on                    // the first one: phases in step
+	bne !+
+	lda sc_shown
+	sta sc_phase
+!:
 	lda #1
 	sta s_on,x
 	inc ships_on
@@ -90,33 +107,76 @@ found:
 	lsr
 	lsr
 	sta s_col,x
-	lda #40
-	sta s_fire,x
-	lda #0
-	sta s_flash,x
-	sta s_alt,x
-	jsr part_ptr                    // hp of the parts
+	jsr part_ptr                    // the parts: hp and sprites
 	lda ship_nparts,y
 	sta ss_n
-	lda slot_base,x
-	tax
-	ldy #5
-!:
-	lda (zp_src),y
-	sta s_php,x
-	inx
+	lda #0
+	sta ss_p
+part:
+	lda ss_p                        // y = part * 8
+	asl
+	asl
+	asl
+	tay
+	lda (zp_src),y                  // kind
+	sta ss_k
 	tya
 	clc
-	adc #6
+	adc #5
 	tay
+	lda (zp_src),y                  // hp
+	sta ss_hp
+	ldx ss_slot
+	lda slot_base,x
+	clc
+	adc ss_p
+	tax
+	lda ss_hp
+	sta s_php,x
+	lda ss_k
+	and #PART_CORE
+	beq !+
+	lda #MODEL_CORE
+	.byte $2c                       // bit abs: skip the next lda
+!:
+	lda #MODEL_TURRET
+	jsr model_alloc
+	cmp #$ff
+	beq next
+	tax
+	lda ss_slot
+	sta sprite_var,x
+	lda ss_p
+	sta sprite_var2,x
+	lda ss_hp
+	sta sprite_hp,x
+	ldy ss_slot
+	lda s_pol,y
+	sta sprite_pol,x
+	lda ss_p                        // the parts don't fire together
+	asl
+	asl
+	asl
+	asl
+	adc #30
+	sta sprite_timeout,x
+	jsr part_place
+	ldx ss_slot
+	jsr part_ptr
+next:
+	inc ss_p
 	dec ss_n
-	bne !-
+	bne part
 	ldx ss_x
 	rts
 }
 ss_x:	.byte 0
 ss_t:	.byte 0
 ss_n:	.byte 0
+ss_p:	.byte 0
+ss_k:	.byte 0
+ss_hp:	.byte 0
+ss_slot:	.byte 0
 
 // zp_src = parts table of the type of slot X, Y = type. Keeps X.
 part_ptr: {
@@ -129,27 +189,68 @@ part_ptr: {
 }
 
 /*
-	Every frame, from the main loop.
+	Every frame, from the main loop: a scroll step every 2 frames (the new
+	phase goes into the hidden charset, shown by ships_sync).
 */
 ships_update: {
 	lda ships_on
-	bne !+
-	rts
-!:
-	inc sc_t                        // one pixel every 2 frames
+	beq out
+	inc sc_t
 	lda sc_t
 	and #1
-	bne frame
+	bne out
 	lda sc_phase
 	clc
 	adc #1
 	and #7
 	sta sc_phase
-	jsr copy_phases
-	lda sc_phase
-	bne frame
-	ldx #MAXS-1                     // phase 0: one row lower
+	bne !+
+	inc sync_move                   // back to 0: one row lower
 !:
+	jsr copy_phases
+	inc sync_flip
+out:
+	rts
+}
+
+/*
+	End of the main loop: in the lower border show the hidden charset and
+	move the ships, so that the screen never shows half a step.
+*/
+ships_sync: {
+	lda sync_flip
+	bne wait
+	rts
+wait:
+	lda $d011                       // raster >= 256 or 250..255: border
+	bmi now
+	lda $d012
+	cmp #250
+	bcc wait
+now:
+	lda #0
+	sta sync_flip
+	lda cs_hidden
+	beq !+
+	lda #D018_B
+	sta $d018
+	lda #0
+	sta cs_hidden
+	jmp moved
+!:
+	lda #D018_A
+	sta $d018
+	lda #8
+	sta cs_hidden
+moved:
+	lda sc_phase
+	sta sc_shown
+	lda sync_move
+	beq out
+	lda #0
+	sta sync_move
+	ldx #MAXS-1
+loop:
 	lda s_on,x
 	beq next
 	jsr ship_erase
@@ -158,7 +259,7 @@ ships_update: {
 	bmi draw
 	cmp #SHIP_BOT+1
 	bcc draw
-	lda #0                          // gone at the bottom
+	lda #0                          // gone at the bottom (its parts follow)
 	sta s_on,x
 	dec ships_on
 	jmp next
@@ -166,32 +267,12 @@ draw:
 	jsr ship_draw
 next:
 	dex
-	bpl !-
-
-frame:
-	ldx #MAXS-1
-loop:
-	lda s_on,x
-	beq skip
-	lda s_flash,x                   // end of the flash
-	beq !+
-	dec s_flash,x
-	bne !+
-	jsr ship_draw
-!:
-	jsr ship_touch
-	dec s_fire,x
-	bne skip
-	lda #SHIP_FIRE
-	sta s_fire,x
-	jsr ship_fire
-skip:
-	dex
 	bpl loop
+out:
 	rts
 }
 
-// copy the current phase of every type on screen into its characters
+// copy the current phase of every type on screen into the hidden charset
 copy_phases: {
 	ldy #SHIP_TYPES-1
 type:
@@ -215,24 +296,21 @@ copy:
 	lda ship_cells,y
 	sta cp_n
 	ldx sc_phase
-	beq !++
+	beq dest
 !:
-	lda cp_n                        // + cells * 8
+	lda cp_n
 	asl
 	asl
 	asl
-	php
 	clc
 	adc zp_src
 	sta zp_src
-	lda zp_src+1
-	adc #0
-	plp
-	adc #0
-	sta zp_src+1
-	dex
-	bne !-
+	bcc !+
+	inc zp_src+1
 !:
+	dex
+	bne !--
+dest:
 	lda ship_dlo_lo,y
 	sta dlo+1
 	lda ship_dlo_hi,y
@@ -247,6 +325,8 @@ cell:
 dlo:	lda $ffff,x
 	sta zp_dst
 dhi:	lda $ffff,x
+	clc
+	adc cs_hidden                   // into the hidden charset
 	sta zp_dst+1
 	.for (var k=0;k<8;k++) {
 		lda (zp_src),y
@@ -269,7 +349,8 @@ cp_n:	.byte 0
 
 /*
 	Draw ship X (codes and colours). Only over empty cells, stars and
-	ship characters. Keeps X.
+	ship characters (a bullet on it puts the ship back when it leaves).
+	Keeps X.
 */
 ship_draw: {
 	stx sd_slot
@@ -286,6 +367,9 @@ ship_draw: {
 	sta sd_w
 	lda ship_rows,y
 	sta sd_h
+	lda s_pol,x                     // hull colour
+	jsr pol_colour
+	sta sd_hull
 	lda #0
 	sta sd_r
 	sta sd_i
@@ -324,33 +408,20 @@ put:
 	ldx sd_i
 cod:	lda $ffff,x
 	sta (zp_scr),y
-cpt:	lda $ffff,x                    // colour: part state or polarity
+cpt:	lda $ffff,x                    // part cell: black once destroyed
 	beq hull
 	sec
 	sbc #1
-	sta sd_p
 	ldx sd_slot
-	lda slot_base,x
 	clc
-	adc sd_p
+	adc slot_base,x
 	tax
 	lda s_php,x
-	beq dead
-	ldx sd_slot
-	lda s_flash,x
-	beq hull
-	lda s_fpart,x
-	cmp sd_p
 	bne hull
-	lda tm+7
-	jmp colour
-dead:
 	lda tm+0
 	jmp colour
 hull:
-	ldx sd_slot
-	lda s_pol,x
-	jsr pol_colour
+	lda sd_hull
 colour:
 	sta (zp_col),y
 nocell:
@@ -383,7 +454,7 @@ sd_r:	.byte 0
 sd_i:	.byte 0
 sd_c:	.byte 0
 sd_y:	.byte 0
-sd_p:	.byte 0
+sd_hull:	.byte 0
 
 // clear the ship characters of ship X. Keeps X.
 ship_erase: {
@@ -432,21 +503,28 @@ next:
 }
 
 /*
-	A player bullet entered a ship character at sh_col, sh_row.
+	A bullet leaves the cell at column Y of row A (zp_scr / zp_col point
+	to the row): the ship's character and colour if a ship is there,
+	otherwise a space. Keeps X and Y.
 */
-ship_hit: {
+ship_under: {
+	sta su_row
+	sty su_y
+	stx su_sx
+	lda ships_on
+	beq empty
 	ldx #MAXS-1
 find:
 	lda s_on,x
 	beq next
 	ldy s_type,x
-	lda sh_col
+	lda su_y
 	sec
 	sbc s_col,x
 	cmp ship_cols,y
 	bcs next
-	sta sh_rc
-	lda sh_row
+	sta su_c
+	lda su_row
 	sec
 	sbc s_row,x
 	cmp ship_rows,y
@@ -454,151 +532,336 @@ find:
 next:
 	dex
 	bpl find
+empty:
+	ldy su_y
+	lda #32
+	sta (zp_scr),y
+	ldx su_sx
 	rts
 found:
-	sta sh_rr                       // cell = rr * cols + rc
-	ldy s_type,x
+	sta su_r                        // cell = row * cols + col
 	lda ship_cols,y
-	sta sh_w
-	lda sh_rc
-	ldy sh_rr
+	sta su_w
+	lda ship_codes_lo,y
+	sta cod+1
+	lda ship_codes_hi,y
+	sta cod+2
+	lda ship_cellpart_lo,y
+	sta cpt+1
+	lda ship_cellpart_hi,y
+	sta cpt+2
+	lda su_c
+	ldy su_r
 	beq !++
 !:
 	clc
-	adc sh_w
+	adc su_w
 	dey
 	bne !-
 !:
+	sta su_i
 	tay
-	stx sh_slot
-	lda s_type,x
-	tax
-	lda ship_cellpart_lo,x
-	sta zp_src
-	lda ship_cellpart_hi,x
-	sta zp_src+1
-	ldx sh_slot
-	lda (zp_src),y
-	bne part
-hull:
-	rts                             // the hull stops it
-part:
+cod:	lda $ffff,y
+	ldy su_y
+	sta (zp_scr),y
+	ldy su_i
+cpt:	lda $ffff,y
+	beq hull
 	sec
 	sbc #1
-	sta sh_p
-	lda slot_base,x
 	clc
-	adc sh_p
+	adc slot_base,x
 	tay
 	lda s_php,y
-	beq hull                        // already destroyed
-	lda dmg                         // damage, double for the other polarity
-	sta sh_d
+	bne hull
+	lda tm+0
+	jmp colour
+hull:
 	lda s_pol,x
-	cmp pol
-	beq !+
-	asl sh_d
-!:
-	lda s_php,y
-	sec
-	sbc sh_d
-	beq destroyed
-	bcc destroyed
-	sta s_php,y
-	lda #4                          // flash the part
-	sta s_flash,x
-	lda sh_p
-	sta s_fpart,x
-	jsr ship_draw
-	lda #SFX_TAP
-	jmp sfx_play
-destroyed:
-	lda #0
-	sta s_php,y
-	lda #$10
-	jsr add_score
-	lda #SFX_EXPLODE
-	jsr sfx_play
-	lda sh_col                      // explosion on the hit cell
-	ldy sh_row
-	jsr boom
-	jsr ship_draw                   // the part turns black
-	jsr part_ptr                    // a core? all cores gone: it explodes
-	lda sh_p
-	asl
-	sta sh_t
-	asl
-	adc sh_t                        // * 6
-	tay
-	lda (zp_src),y
-	cmp #PART_CORE
-	bne out
-	jsr part_ptr
-	lda ship_nparts,y
-	sta sh_n
-	lda slot_base,x
-	sta sh_t
-	ldy #0
-cores:
-	lda (zp_src),y
-	cmp #PART_CORE
+	jsr pol_colour
+colour:
+	ldy su_y
+	sta (zp_col),y
+	ldx su_sx
+	rts
+}
+su_row:	.byte 0
+su_y:	.byte 0
+su_sx:	.byte 0
+su_c:	.byte 0
+su_r:	.byte 0
+su_w:	.byte 0
+su_i:	.byte 0
+
+/*
+	The part sprites (MODEL_TURRET, MODEL_CORE): sprite_var = ship slot,
+	sprite_var2 = part number (bit 7: its death already counted, bit 6:
+	next shot aimed or fan), sprite_timeout = frames to the next shot.
+*/
+cb_part: {
+	jsr part_place
+	lda sprite_anim_id,x
+	cmp #ANIM_DIE
+	bne alive
+	lda sprite_var2,x               // destroyed: once for the ship
+	bmi out
+	ora #$80
+	sta sprite_var2,x
+	jmp part_dead
+alive:
+	ldy sprite_var,x                // the ship is gone: so is the part
+	lda s_on,y
 	bne !+
-	stx sh_slot
-	ldx sh_t
-	lda s_php,x
-	ldx sh_slot
-	cmp #0
-	bne out                         // a core still alive
+	lda #4
+	sta sprite_state,x
+	rts
 !:
-	inc sh_t
-	tya
+	lda sprite_pol,x                // colour of the ship's polarity
+	jsr pol_colour
+	sta sprite_color,x
+	lda sprite_anim_id,x
+	cmp #ANIM_WALK
+	bne out
+	lda sprite_pos_y_lo,x           // not on screen yet
+	cmp #40
+	bcc out
+	ldy #4                          // touched: a life
+	lda #16
+	jsr touch_player
+	bcc !+
+	jmp player_hit
+!:
+	dec sprite_timeout,x
+	bne out
+	lda #SHIP_FIRE
+	sta sprite_timeout,x
+	jsr part_kind
+	and #PART_FIRES
+	beq out
+	ldy playerid                    // only at the ship from above
+	lda sprite_pos_y_lo,x
 	clc
-	adc #6
-	tay
-	dec sh_n
-	bne cores
-	jmp ship_destroy
+	adc #24
+	cmp sprite_pos_y_lo,y
+	bcs out
+	lda sprite_var2,x               // aimed and fans of 3 in turn
+	eor #$40
+	sta sprite_var2,x
+	and #$40
+	beq !+
+	jmp enemy_aim
+!:
+	jmp enemy_fan3
 out:
 	rts
 }
-sh_col:	.byte 0
-sh_row:	.byte 0
-sh_rc:	.byte 0
-sh_rr:	.byte 0
-sh_slot:	.byte 0
-sh_p:	.byte 0
-sh_d:	.byte 0
-sh_t:	.byte 0
-sh_n:	.byte 0
-sh_w:	.byte 0
 
-// ship X explodes: explosions down its middle, points. Keeps X.
-ship_destroy: {
-	jsr ship_erase
+// A = kind of the part of sprite X. Keeps X.
+part_kind: {
+	stx pk_x
+	lda sprite_var,x
+	tax
+	jsr part_ptr
+	ldx pk_x
+	lda sprite_var2,x
+	and #$0f
+	asl
+	asl
+	asl
+	tay
+	lda (zp_src),y
+	rts
+}
+pk_x:	.byte 0
+
+/*
+	Sprite X on its part of the ship: x = col*8 + 24 + cx - 12,
+	y = row*8 + 50 + phase + cy - 10 (16 bit: above the screen it waits at
+	y = 12, hidden by the border). Keeps X.
+*/
+part_place: {
+	stx pp_save
+	lda sprite_var,x
+	tax
+	jsr part_ptr
+	stx pp_slot
+	ldx pp_save
+	lda sprite_var2,x
+	and #$0f
+	asl
+	asl
+	asl
+	ora #6                          // cx
+	tay
+	ldx pp_slot
+	lda s_col,x
+	asl
+	asl
+	asl
+	clc
+	adc #24-12
+	adc (zp_src),y
+	ldx pp_save
+	sta sprite_pos_x_lo,x
+	iny                             // cy
+	ldx pp_slot
 	lda #0
-	sta s_on,x
-	dec ships_on
+	sta pp_hi
+	lda s_row,x                     // row * 8, signed
+	bpl !+
+	dec pp_hi
+!:
+	asl
+	rol pp_hi
+	asl
+	rol pp_hi
+	asl
+	rol pp_hi
+	clc
+	adc #50-10
+	bcc !+
+	inc pp_hi
+!:
+	clc
+	adc sc_shown
+	bcc !+
+	inc pp_hi
+!:
+	clc
+	adc (zp_src),y
+	bcc !+
+	inc pp_hi
+!:
+	ldx pp_hi                       // above the screen: parked at 12, in the
+	bne park                        // border (under 10 the sprite is freed)
+	cmp #12
+	bcs !+
+park:
+	lda #12
+!:
+	ldx pp_save
+	sta sprite_pos_y_lo,x
+	lda #0
+	sta sprite_dir_x,x
+	sta sprite_dir_y,x
+	rts
+}
+pp_save:	.byte 0
+pp_slot:	.byte 0
+pp_hi:	.byte 0
+
+// part of sprite X destroyed: black cells; all the cores gone: boom
+part_dead: {
+	stx pd_x
+	lda sprite_var,x
+	tay
+	lda s_on,y
+	beq out
+	lda sprite_var2,x
+	and #$0f
+	clc
+	adc slot_base,y
+	tay
+	lda #0
+	sta s_php,y
+	lda sprite_var,x
+	tax
+	stx pd_slot
+	jsr ship_draw                   // the part's cells turn black
+	jsr part_ptr                    // every core destroyed?
+	lda ship_nparts,y
+	sta pd_n
+	lda slot_base,x
+	sta pd_hp
+	ldy #0
+	lda #0
+	sta pd_cores
+loop:
+	lda (zp_src),y
+	and #PART_CORE
+	beq next
+	inc pd_cores
+	ldx pd_hp
+	lda s_php,x
+	bne out                         // a core still alive
+next:
+	inc pd_hp
+	tya
+	clc
+	adc #8
+	tay
+	dec pd_n
+	bne loop
+	lda pd_cores
+	beq out                         // no cores: can't be destroyed
+	ldx pd_slot
+	jsr ship_destroy
+out:
+	ldx pd_x
+	rts
+}
+pd_x:	.byte 0
+pd_slot:	.byte 0
+pd_n:	.byte 0
+pd_hp:	.byte 0
+pd_cores:	.byte 0
+
+// ship X explodes: explosions down its middle, its parts too, points
+ship_destroy: {
+	stx sx_slot
+	jsr ship_erase
 	lda #$50
 	jsr add_score
 	lda #SFX_EXPLODE
 	jsr sfx_play
 	ldy s_type,x
 	lda ship_rows,y
-	sta sh_n
-	dec sh_n
+	sta sx_n
+	dec sx_n
 	lda s_row,x
-	sta sh_t
+	sta sx_r
 !:
 	lda s_col,x
 	clc
 	adc #1
-	ldy sh_t
+	ldy sx_r
 	jsr boom
-	inc sh_t
-	dec sh_n
+	inc sx_r
+	dec sx_n
 	bne !-
+	ldx #max_sprites-1              // the parts still alive explode
+parts:
+	lda sprite_state,x
+	beq next
+	lda sprite_model_id,x
+	cmp #MODEL_TURRET
+	beq part
+	cmp #MODEL_CORE
+	bne next
+part:
+	lda sprite_var,x
+	cmp sx_slot
+	bne next
+	lda sprite_anim_id,x
+	cmp #ANIM_DIE
+	beq next
+	lda sprite_var2,x               // no part_dead for these
+	ora #$80
+	sta sprite_var2,x
+	lda #ANIM_DIE
+	jsr model_set_anim
+next:
+	dex
+	bpl parts
+	ldx sx_slot
+	lda #0
+	sta s_on,x
+	dec ships_on
 	rts
 }
+sx_slot:	.byte 0
+sx_n:	.byte 0
+sx_r:	.byte 0
 
 // explosion sprite centred on cell (A = column, Y = row). Keeps X.
 boom: {
@@ -638,136 +901,3 @@ out:
 bm_x:	.byte 0
 bm_px:	.byte 0
 bm_py:	.byte 0
-
-// every live turret of ship X fires: aimed and fans of 3 in turn. Keeps X.
-ship_fire: {
-	lda s_alt,x
-	eor #1
-	sta s_alt,x
-	jsr part_ptr
-	lda ship_nparts,y
-	sta sf_n
-	lda slot_base,x
-	sta sf_hp
-	ldy #0
-part:
-	lda (zp_src),y
-	cmp #PART_TURRET
-	bne next
-	stx sf_slot
-	ldx sf_hp
-	lda s_php,x
-	ldx sf_slot
-	cmp #0
-	beq next
-	iny                             // muzzle: under the turret
-	lda (zp_src),y                  // x = (col + c0)*8 + 24 + 4
-	clc
-	adc s_col,x
-	asl
-	asl
-	asl
-	clc
-	adc #28
-	sta ea_x
-	iny                             // y = (row + r0 + 1)*8 + 50 + phase
-	lda (zp_src),y
-	sec
-	adc s_row,x
-	dey
-	dey
-	cmp #$80                        // above the screen
-	bcs next
-	cmp #SHIP_TOP
-	bcc next
-	cmp #SHIP_BOT
-	bcs next
-	asl
-	asl
-	asl
-	clc
-	adc #50
-	adc sc_phase
-	sta ea_y
-	lda s_pol,x
-	sta es_pol
-	sty sf_y
-	lda s_alt,x
-	beq !+
-	jsr aim_xy
-	jmp fired
-!:
-	jsr fan3_xy
-fired:
-	ldy sf_y
-next:
-	inc sf_hp
-	tya
-	clc
-	adc #6
-	tay
-	dec sf_n
-	bne part
-	rts
-}
-sf_n:	.byte 0
-sf_hp:	.byte 0
-sf_slot:	.byte 0
-sf_y:	.byte 0
-
-// the ship touches the player: a life lost. Keeps X.
-ship_touch: {
-	ldy playerid
-	lda s_col,x                     // x0 = col*8 + 24
-	asl
-	asl
-	asl
-	clc
-	adc #24
-	sta st_x
-	lda sprite_pos_x_lo,y           // ship centre - x0 < width
-	clc
-	adc #8
-	sec
-	sbc st_x
-	sta st_x
-	lda s_row,x                     // y0 = row*8 + 50 + phase
-	asl
-	asl
-	asl
-	clc
-	adc #50
-	adc sc_phase
-	sta st_y
-	lda sprite_pos_y_lo,y
-	clc
-	adc #5
-	sec
-	sbc st_y
-	sta st_y
-	ldy s_type,x
-	lda ship_cols,y
-	asl
-	asl
-	asl
-	cmp st_x
-	bcc out
-	beq out
-	lda ship_rows,y
-	sec
-	sbc #1
-	asl
-	asl
-	asl
-	cmp st_y
-	bcc out
-	beq out
-	stx st_save
-	jsr player_hit
-	ldx st_save
-out:
-	rts
-}
-st_x:	.byte 0
-st_y:	.byte 0
-st_save:	.byte 0
