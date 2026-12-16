@@ -567,6 +567,7 @@ copysprite:
 	lda #>level_1
 	sta $03
 	jsr draw_room
+	jsr draw_hud
 	
 	jsr initraster
 mainloop:
@@ -591,7 +592,21 @@ mainloop:
 	lda ($04),y
 	sta v1+1
 		
-	printhex(bank+$0411+40*4,score);
+	printhex(bank+$0400+3*40+31,score);
+	lda lives
+	ora #$30
+	sta bank+$0400+7*40+31
+
+	lda hit_flash                   // red border flash after losing a life
+	beq noflash
+	dec hit_flash
+	lda #2
+	sta $d020
+	jmp flashdone
+noflash:
+	lda #0
+	sta $d020
+flashdone:
 
 	
 	
@@ -665,20 +680,32 @@ gmt:
 mygameover: {
 
 
-	lda #$20
+	lda #8                          // slow red border flash (photosensitivity-safe)
 	sta gmt
 !:	
-	lda #1
+	lda #2
 	sta 53280	
-	sta 53281
+	jsr vblank 
+	jsr vblank 
+	jsr vblank 
 	jsr vblank 
 	lda #0
 	sta 53280	
-	sta 53281
+	jsr vblank 
+	jsr vblank 
+	jsr vblank 
 	jsr vblank 
 	
 	dec gmt
 	bne !-
+
+	lda #0
+	sta $d015                       // hide sprites behind the game over text
+	lda #0
+	sta $d020
+	lda lives                       // refresh HUD: show the final 0 lives
+	ora #$30
+	sta bank+$0400+7*40+31
 
 	lda #<	gameover_r
 	sta $02
@@ -686,7 +713,7 @@ mygameover: {
 	sta $03
 	jsr draw_room
 	
-	printhex(bank+$0411+40*14,score);
+	printhex(bank+$0400+14*40+18,score);
 	
 !:
 	jsr getjoy	
@@ -720,6 +747,9 @@ mygameover: {
 	lda #0
 	sta gameover
 	sta sprite_first_free
+	sta hit_flash
+	lda #3
+	sta lives
 	
 	lda #<	level_1
 	sta $02
@@ -1199,7 +1229,6 @@ none:
 }
 
 default_callback: {
-	inc $d020
 	rts
 }
 
@@ -1253,27 +1282,62 @@ spawn_enemy:{
 !:
 	dec sprite_timeout,x
 leave:
+	lda sprite_anim_id,x            // exploding enemies are harmless
+	cmp #ANIM_DIE
+	beq !+
 	lda sprite_pos_y_lo,x
 	cmp #200
 	bcc !+
 	
 	ldy playerid
 	lda sprite_pos_x_lo,x
+	clc
 	adc #24
 	cmp sprite_pos_x_lo,y
 	bcc !+
 
 	lda sprite_pos_x_lo,y
+	clc
 	adc #12
 	cmp sprite_pos_x_lo,x
 	bcc !+
 	
-	//lda #1
-	//sta gameover
-	
+	jsr player_hit
 !:
 	rts
 }
+
+// Player touched an enemy: lose a life, blow up every enemy on screen.
+player_hit: {
+	stx hit_savex
+	lda #10
+	sta hit_flash
+	dec lives
+	bne !+
+	lda #1
+	sta gameover
+!:
+	ldx #0
+next:
+	lda sprite_state,x
+	beq skip
+	lda sprite_type,x
+	cmp #TYPE_ENEMY
+	bne skip
+	lda sprite_anim_id,x
+	cmp #ANIM_DIE
+	beq skip
+	lda #ANIM_DIE
+	jsr model_set_anim
+skip:
+	inx
+	cpx #max_sprites
+	bne next
+	ldx hit_savex
+	rts
+}
+hit_savex:
+	.byte 0
 
 spawn_bullet:{
 	lda sprite_cur_frame,x
@@ -1842,6 +1906,9 @@ found:
 	lda sprite_state,x
 	cmp #4
 	beq select_next
+	lda sprite_anim_id,x
+	cmp #ANIM_DIE
+	beq select_next
 			
 	ldy #0
 !:
@@ -2008,58 +2075,30 @@ decn:{
 }
 hex:
 	.byte '0','1','2','3','4','5','6','7','8','9',1,2,3,4,5,6
-.macro printhex(addr,val)
-{
-
-		ldy #$0			
-		lda val+1,y
-		and #$0f
-		ora #$30
-		sta addr+$3,y
-			
-		lda val+1,y
-		and #$f0
-		lsr
-		lsr
-		lsr
-		lsr
-		ora #$30
-		sta addr+$2,y
-
-		lda val
-		and #$0f
-		ora #$30
-		sta addr+$1,y
-
-					
-		/*lda val
-		and #$f0
-		lsr
-		lsr
-		lsr
-		lsr
-		ora #$30
-		sta addr
-		*/
-		
-	/*lda val
-	and #$f0
+.macro printhex(addr,val) {
+	// val = high BCD byte, val+1 = low BCD byte -> 4 digits at addr..addr+3
+	lda val
 	lsr
 	lsr
 	lsr
 	lsr
-
-	tax 
-	lda hex,x
+	ora #$30
 	sta addr
-
 	lda val
 	and #$0f
-	tax 
-	lda hex,x
+	ora #$30
 	sta addr+1
-	*/
-	
+	lda val+1
+	lsr
+	lsr
+	lsr
+	lsr
+	ora #$30
+	sta addr+2
+	lda val+1
+	and #$0f
+	ora #$30
+	sta addr+3
 }
 print:{
 		
@@ -2147,7 +2186,31 @@ next_char:
 	rts
 }
 
+draw_hud: {
+	ldx #0
+!:
+	lda hud_score_txt,x
+	sta bank+$0400+2*40+31,x
+	lda hud_lives_txt,x
+	sta bank+$0400+6*40+31,x
+	lda #15
+	sta $d800+2*40+31,x
+	sta $d800+6*40+31,x
+	lda #1
+	sta $d800+3*40+31,x
+	sta $d800+7*40+31,x
+	inx
+	cpx #5
+	bne !-
+	rts
+}
+
 .encoding "screencode_upper"
+hud_score_txt:
+	.text "SCORE"
+hud_lives_txt:
+	.text "LIVES"
+
 level_1:
 	.text "X                X"
 	.text "X                X"
@@ -2405,6 +2468,10 @@ subtile:
 	.byte 0
 score:
 	.word 0
+lives:
+	.byte 3
+hit_flash:
+	.byte 0
 nspawn:
 	.word 0
 charset:
@@ -2412,7 +2479,8 @@ charset:
 sprites:
 	.import binary "sprites_final.bin"	
 	.import binary "sprites_explo.bin"	
-	.import binary "res_evil.bin"	
+	// res_evil.bin is missing from the repo: restore it here when found
+	//.import binary "res_evil.bin"
 *=* "DATA" virtual
 
 bullet_num:
