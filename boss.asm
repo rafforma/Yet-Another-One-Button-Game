@@ -29,6 +29,11 @@ boss_start: {
 	sta boss_fire
 	sta boss_flash
 	sta boss_shots
+	sta boss_eye
+	lda #3
+	sta boss_kind
+	lda #60
+	sta boss_spawn
 	lda #7
 	sta boss_color
 	lda boss_count                  // 12, 20, 30, 40 hits
@@ -45,6 +50,7 @@ boss_start: {
 }
 boss_hp_table:
 	.if (cmdLineVars.containsKey("bossweak")) .byte 1,1,1,1   // test: dies at once
+	else .if (cmdLineVars.containsKey("bosstough")) .byte 255,255,255,255
 	else .byte 12,20,30,40
 
 boss_update: {
@@ -88,6 +94,7 @@ boss_update: {
 	sta boss_row
 	jsr boss_draw
 attack:
+	jsr eye_spawn
 	inc boss_fire
 	lda boss_fire
 	cmp boss_rate
@@ -145,6 +152,49 @@ redraw:
 	jmp boss_draw
 }
 bob_table:	.byte 0,1,2,1
+
+// every 3x the shooting interval an enemy comes out of an eye (left, right
+// in turn): skulls, and every 3rd time a bat. At most 6 sprites in play.
+eye_spawn: {
+	dec boss_spawn
+	bne out
+	lda boss_rate
+	asl
+	adc boss_rate
+	sta boss_spawn
+	jsr count_active
+	cmp #6+3                        // player + 2 HUD sprites + 6
+	bcs out
+	lda boss_eye                    // left / right eye in turn
+	eor #1
+	sta boss_eye
+	lda #MODEL_SKULL                // every 3rd one a bat
+	dec boss_kind
+	bne !+
+	lda #3
+	sta boss_kind
+	lda #MODEL_BAT
+!:
+	jsr model_alloc
+	cmp #$ff
+	beq out
+	tax
+	ldy boss_eye
+	lda eye_x,y
+	sta sprite_pos_x_lo,x
+	lda boss_row
+	clc
+	adc #1
+	asl
+	asl
+	asl
+	adc #50
+	sta sprite_pos_y_lo,x
+out:
+	rts
+}
+// sprite x of the eye centres (map pixels 40 and 88), sprite centred
+eye_x:	.byte 24+BOSS_COL*8+40-12, 24+BOSS_COL*8+88-12
 
 // A = map column: a drop of drool from the mouth row
 spit: {
@@ -299,4 +349,7 @@ boss_flash:	.byte 0
 boss_t:		.byte 0
 boss_fire:	.byte 0
 boss_shots:	.byte 0
+boss_spawn:	.byte 0
+boss_eye:	.byte 0
+boss_kind:	.byte 3
 bd_r:		.byte 0

@@ -677,6 +677,9 @@ skip:
 }
 
 game_put_enemy:{
+	lda boss_on                     // boss fight: the timeline waits, the
+	beq cont                        // only enemies come out of its eyes
+	rts
 cont:
 	lda game_idx_lo
 	sta $04
