@@ -29,13 +29,13 @@ hof_title_txt:
 	scrText(3,14,7,"HALL OF FAME")
 	.word $ffff
 hof_press_txt:
-	scrText(21,14,15,"PRESS BUTTON")
+	scrText(21,14,3,"PRESS BUTTON")
 	.word $ffff
 entry_txt:
 	scrText(3,14,7,"HALL OF FAME")
 	scrText(6,15,1,"YOUR NAME")
-	scrText(17,14,15,"HOLD: CHOOSE")
-	scrText(18,14,15,"TAP:  OK")
+	scrText(17,14,3,"HOLD: CHOOSE")
+	scrText(18,14,3,"TAP:  OK")
 	.word $ffff
 
 // A = mode -> X = first entry (one table now: always 0)

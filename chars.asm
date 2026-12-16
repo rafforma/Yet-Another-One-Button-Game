@@ -118,6 +118,15 @@ init_charset: {
 	jsr panel_chars
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
+	// multicolour characters: only cells with colour RAM 8-15 (the side
+	// panels) use it, everything else keeps colours 0-7 and stays hires
+	lda $d016
+	ora #$10
+	sta $d016
+	lda #PANEL_D022
+	sta $d022
+	lda #PANEL_D023
+	sta $d023
 	rts
 }
 
@@ -375,9 +384,9 @@ moved:
 	sta (zp_scr),y
 	lda star_spd,x
 	cmp #2
-	lda #1                          // fast stars white, slow ones light blue
-	bcs !+
-	lda #14
+	lda #1                          // fast stars white, slow ones purple
+	bcs !+                          // (colours 0-7 only: 8-15 are multicolour)
+	lda #4
 !:
 	sta (zp_col),y
 skip:
@@ -954,7 +963,7 @@ msg_max:
 	scrText(MSG_ROW,15,1,"MAX POWER!")
 	.word $ffff
 msg_pdown:
-	scrText(MSG_ROW,15,8,"POWER DOWN")
+	scrText(MSG_ROW,15,2,"POWER DOWN")
 	.word $ffff
 msg_life:
 	scrText(MSG_ROW,14,10,"EXTRA LIFE!")

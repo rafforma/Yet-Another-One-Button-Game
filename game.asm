@@ -482,7 +482,7 @@ loop:
 	lda #1
 	.byte $2c                       // bit abs: skip the next lda
 !:
-	lda #14
+	lda #3
 	.for (var k=0;k<12;k++) sta $d800+15*40+14+k
 	lda idle
 	bne !+
@@ -2040,7 +2040,7 @@ draw_hud: {
 	sta bank+$0400+2*40+31,x
 	lda hud_lives_txt,x
 	sta bank+$0400+6*40+31,x
-	lda #15
+	lda #3
 	sta $d800+2*40+31,x
 	sta $d800+6*40+31,x
 	lda #1
@@ -2067,7 +2067,7 @@ title_txt:
 	scrText(5,15,1,"ONE BUTTON")
 	scrText(6,18,1,"GAME")
 	scrText(15,14,1,"PRESS BUTTON")
-	scrText(22,13,15,"HI SCORE 0000")
+	scrText(22,13,3,"HI SCORE 0000")
 	.word $ffff
 newrec_txt:
 	scrText(18,14,7,"NEW RECORD!")
