@@ -169,6 +169,7 @@ sprupdateflag:
 #import "sfx.asm"
 #import "models.asm"
 #import "levels.asm"
+#import "panels.asm"
 #import "chars.asm"
 #import "hof.asm"
 

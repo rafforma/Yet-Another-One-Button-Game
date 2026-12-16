@@ -1,3 +1,4 @@
 build/
 *.sym
 *.vs
+__pycache__/

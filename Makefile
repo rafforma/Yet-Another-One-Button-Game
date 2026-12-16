@@ -9,7 +9,7 @@ VICE    ?= x64sc
 EXO     ?= exomizer
 
 SRC  = game.asm
-DEPS = $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin
+DEPS = $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin panels.asm
 OUT  = build
 
 all: $(OUT)/game.prg
@@ -20,6 +20,9 @@ $(OUT)/game.prg: $(DEPS)
 
 sprites_hires.bin: tools/make_sprites.py
 	python3 tools/make_sprites.py --preview
+
+panels.asm: tools/make_panels.py tools/make_sprites.py
+	python3 tools/make_panels.py --preview
 
 run: $(OUT)/game.prg
 	$(VICE) -autostartprgmode 1 -autostart $<
