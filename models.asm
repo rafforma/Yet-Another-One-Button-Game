@@ -27,6 +27,9 @@
 .var F_BOSS_TL  = SPR_BASE+23
 .var F_PDOWN0   = SPR_BASE+27
 .var F_PDOWN1   = SPR_BASE+28
+.var F_HUD_L    = SPR_BASE+29        // "Lives" + 1 digit, drawn by hud_update
+.var F_HUD_R    = SPR_BASE+30        // "Score" + 4 digits
+.var C_HUD      = 7
 
 // colours: everything yellow line-art on blue
 .var C_SPR      = 7
@@ -72,6 +75,8 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BL
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BR
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN0,    1, cb_item,  C_PDOWN)  // POWER DOWN
+	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)    // HUD LIVES
+	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)    // HUD SCORE
 
 game_sprite_anim_die:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
@@ -86,6 +91,8 @@ game_sprite_anim_die:
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_PDOWN)
+	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
+	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 
 game_sprite_anim_walk:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP1+1,   3, cb_none,  C_SPR)
@@ -100,12 +107,14 @@ game_sprite_anim_walk:
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+2, F_BOSS_TL+2, 1, cb_none, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+3, F_BOSS_TL+3, 1, cb_none, C_SPR)
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN1+1,  8, cb_item,  C_PDOWN)
+	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
+	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 
 //                PLY SKL POW HRT BAT BTL EYE B1  B2  B3  B4  PDN
 model_hp:
-	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1,  0
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1,  0,  0,  0
 model_points:   // BCD
-	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0,  0
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0,  0,  0,  0
 
 /*
 	CALLBACKS
@@ -936,3 +945,162 @@ coin_ctr:	.byte 7
 pdown_ctr:	.byte 3
 power:	.byte 0
 heart_ctr:	.byte 30
+
+/*
+	HUD: two sprites at the top of the playfield, under the power bar.
+	The labels are in the sprite data; the bold digits are drawn here
+	(rows 8-14) whenever the score or the lives change.
+*/
+#import "hud_font.asm"
+.var HUD_L_DATA = bank+$800+(F_HUD_L-SPR_BASE)*64+8*3
+.var HUD_R_DATA = bank+$800+(F_HUD_R-SPR_BASE)*64+8*3
+.var HUD_Y      = 50+16              // char row 2
+
+hud_spawn: {
+	lda #MODEL_HUD_L
+	jsr model_alloc
+	tay
+	lda #24+13*8
+	sta sprite_pos_x_lo,y
+	lda #HUD_Y
+	sta sprite_pos_y_lo,y
+	lda #MODEL_HUD_R
+	jsr model_alloc
+	tay
+	lda #24+27*8-24
+	sta sprite_pos_x_lo,y
+	lda #HUD_Y
+	sta sprite_pos_y_lo,y
+	lda #$ff                        // force a redraw
+	sta hud_lives
+	sta hud_force
+	jmp hud_update
+}
+
+hud_update: {
+	lda lives
+	cmp hud_lives
+	beq do_score
+	sta hud_lives
+	tax
+	ldy digit_off,x
+	ldx #0
+!:
+	lda hud_digits,y
+	sta HUD_L_DATA,x
+	iny
+	inx
+	inx
+	inx
+	cpx #21
+	bne !-
+do_score:
+	lda score
+	cmp hud_score
+	bne draw
+	lda score+1
+	cmp hud_score+1
+	bne draw
+	lda hud_force                   // after hud_spawn: draw anyway
+	bne draw
+	rts
+draw:
+	lda #0
+	sta hud_force
+	lda score
+	sta hud_score
+	lda score+1
+	sta hud_score+1
+	// digit offsets into hud_digits: d0 d1 d2 d3
+	lda score
+	lsr
+	lsr
+	lsr
+	lsr
+	tax
+	lda digit_off,x
+	sta hd_o
+	lda score
+	and #$0f
+	tax
+	lda digit_off,x
+	sta hd_o+1
+	lda score+1
+	lsr
+	lsr
+	lsr
+	lsr
+	tax
+	lda digit_off,x
+	sta hd_o+2
+	lda score+1
+	and #$0f
+	tax
+	lda digit_off,x
+	sta hd_o+3
+	ldx #0                          // x = row*3
+row:
+	// glyphs are 5 pixels left-aligned; digit k starts at pixel k*6
+	ldy hd_o+1
+	lda hud_digits,y
+	sta hd_g1
+	ldy hd_o+2
+	lda hud_digits,y
+	sta hd_g2
+	ldy hd_o+3
+	lda hud_digits,y
+	sta hd_g3
+	// byte 0 = g0 | g1>>6
+	lda hd_g1
+	rol
+	rol
+	rol
+	and #$03
+	ldy hd_o
+	ora hud_digits,y
+	sta HUD_R_DATA,x
+	// byte 1 = g1<<2 | g2>>4
+	lda hd_g2
+	lsr
+	lsr
+	lsr
+	lsr
+	sta hd_t
+	lda hd_g1
+	asl
+	asl
+	ora hd_t
+	sta HUD_R_DATA+1,x
+	// byte 2 = g2<<4 | g3>>2
+	lda hd_g3
+	lsr
+	lsr
+	sta hd_t
+	lda hd_g2
+	asl
+	asl
+	asl
+	asl
+	ora hd_t
+	sta HUD_R_DATA+2,x
+	inc hd_o
+	inc hd_o+1
+	inc hd_o+2
+	inc hd_o+3
+	inx
+	inx
+	inx
+	cpx #21
+	bne row
+done:
+	rts
+}
+digit_off:	.fill 10, i*7
+hd_o:		.fill 4, 0
+hd_g1:		.byte 0
+hd_g2:		.byte 0
+hd_g3:		.byte 0
+hd_t:		.byte 0
+hud_lives:	.byte $ff
+hud_force:	.byte $ff
+hud_score:	.word 0

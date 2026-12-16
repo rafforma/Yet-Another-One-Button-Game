@@ -169,9 +169,6 @@ def left_panel():
 
 def right_panel():
     p = Panel(10, 25, 30, 0)
-    for cy in range(1, 9):                                   # keep the HUD clear
-        for cx in range(0, 8):
-            p.blocked.add((cx, cy))
     sphere(p, 22, 124, 30, (-1, -0.35, -0.35), YELLOW)         # yellow crescent
     sphere(p, 30, 58, 6, (-0.5, -0.7, 1), CYAN, crescent=False)
     starburst(p, 10, 182, WHITE, arm=5, halo=9)

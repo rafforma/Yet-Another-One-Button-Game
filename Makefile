@@ -18,10 +18,10 @@ $(OUT)/game.prg: $(DEPS)
 	@mkdir -p $(OUT)
 	$(JAVA) -jar $(KICKASS) $(SRC) -odir $(OUT) -symbolfile -showmem
 
-sprites_hires.bin: tools/make_sprites.py
+sprites_hires.bin hud_font.asm: tools/make_sprites.py
 	python3 tools/make_sprites.py --preview
 
-panels.asm: tools/make_panels.py tools/make_sprites.py
+panels.asm: tools/make_panels.py
 	python3 tools/make_panels.py --preview
 
 run: $(OUT)/game.prg

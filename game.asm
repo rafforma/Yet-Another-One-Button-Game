@@ -40,6 +40,7 @@ BasicUpstart2(main)
 .var TYPE_ENEMY=$2
 .var TYPE_PLAYER=$3
 .var TYPE_COIN=$4                   // pickups
+.var TYPE_HUD=$5                    // score / lives sprites
 
 // bullets are characters (chars.asm), not models
 .var MODEL_PLAYER=0
@@ -51,6 +52,8 @@ BasicUpstart2(main)
 .var MODEL_EYE=6
 .var MODEL_BOSS_TL=7                // 8, 9, 10: the other boss parts
 .var MODEL_PDOWN=11
+.var MODEL_HUD_L=12
+.var MODEL_HUD_R=13
 
 .var ANIM_SPAWN=$00
 .var ANIM_DIE=$01
@@ -412,10 +415,7 @@ not_over:
 	bne play
 	jsr next_stage
 play:
-	printhex(bank+$0400+3*40+31,score);
-	lda lives
-	ora #$30
-	sta bank+$0400+7*40+31
+	jsr hud_update
 
 	lda hit_flash                   // red border flash after losing a life
 	beq noflash
@@ -567,6 +567,7 @@ game_reset: {
 	sta sprite_pos_x_lo,y
 	lda #PLAYER_Y
 	sta sprite_pos_y_lo,y
+	jsr hud_spawn
 	
 	lda #<level_1
 	sta $02
@@ -574,7 +575,6 @@ game_reset: {
 	sta $03
 	jsr draw_room
 	jsr draw_walls
-	jsr draw_hud
 	jsr draw_power
 	jmp wait_release
 }
@@ -783,9 +783,6 @@ game_over_screen: {
 	sta $d015                       // hide sprites behind the game over text
 	lda #BG
 	sta $d020
-	lda lives                       // refresh HUD: show the final 0 lives
-	ora #$30
-	sta bank+$0400+7*40+31
 
 	jsr bullets_reset
 	lda #<	gameover_r
@@ -2033,35 +2030,7 @@ next_char:
 	rts
 }
 
-draw_hud: {
-	ldx #0
-!:
-	lda hud_score_txt,x
-	sta bank+$0400+2*40+31,x
-	lda hud_lives_txt,x
-	sta bank+$0400+6*40+31,x
-	lda #3
-	sta $d800+2*40+31,x
-	sta $d800+6*40+31,x
-	lda #1
-	sta $d800+3*40+31,x
-	sta $d800+7*40+31,x
-	inx
-	cpx #5
-	bne !-
-	printhex(bank+$0400+3*40+31,score);
-	lda lives
-	ora #$30
-	sta bank+$0400+7*40+31
-	rts
-}
-
 .encoding "screencode_upper"
-hud_score_txt:
-	.text "SCORE"
-hud_lives_txt:
-	.text "LIVES"
-
 title_txt:
 	scrText(3,14,7,"YET ANOTHER")
 	scrText(5,15,1,"ONE BUTTON")
