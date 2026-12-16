@@ -2178,10 +2178,6 @@ draw_hud: {
 	sta bank+$0400+2*40+31,x
 	lda hud_lives_txt,x
 	sta bank+$0400+6*40+31,x
-	lda hud_power_txt,x
-	sta bank+$0400+13*40+31,x
-	lda #15
-	sta $d800+13*40+31,x
 	lda #15
 	sta $d800+2*40+31,x
 	sta $d800+6*40+31,x
@@ -2203,8 +2199,6 @@ hud_score_txt:
 	.text "SCORE"
 hud_lives_txt:
 	.text "LIVES"
-hud_power_txt:
-	.text "POWER"
 
 title_txt:
 	scrText(3,14,7,"YET ANOTHER")

@@ -14,8 +14,11 @@
 .var CH_STAR     = $e0               // $e0-$e7: star on pixel row 0..7
 .var CH_WALL_L   = $e8
 .var CH_WALL_R   = $e9
-.var CH_SLOT     = $ea
+.var CH_SLOT     = $ea               // (old small slots, unused)
 .var CH_SLOT_ON  = $eb
+.var CH_BAR      = $c0               // $c0-$c3 empty slot, $c4-$c7 full slot (2x2 chars)
+.var BAR_ROW     = 0
+.var BAR_COL     = 13                // 5 slots, 2 chars + 1 gap: columns 13..26
 .var CH_BULLET   = $f0               // $f0-$f7: small, 4 x offsets * 2 halves
 .var CH_BULLET_M = $ec               // $ec-$ef: medium, 2 x offsets * 2 halves
 .var CH_BULLET_L = $fc               // $fc-$fe: large (8 tall): whole, top part, bottom part
@@ -65,6 +68,25 @@ custom_chars:
 	.for (var k=0;k<8;k++) .byte (k<4) ? big.get(k+4) : 0
 custom_chars_end:
 
+// big power bar slots: 16x16 rounded boxes made of 2x2 chars
+.function rev8(b) {
+	.var r = 0
+	.for (var k=0;k<8;k++) .if ((b & (1<<k)) != 0) .eval r = r | (1<<(7-k))
+	.return r
+}
+.var slot_empty = List().add(%00111111,%01000000,%10000000,%10000000,%10000000,%10000000,%10000000,%10000000,
+                             %10000000,%10000000,%10000000,%10000000,%10000000,%10000000,%01000000,%00111111)
+.var slot_full  = List().add(%00111111,%01000000,%10011111,%10111111,%10111111,%10111111,%10111111,%10111111,
+                             %10111111,%10111111,%10111111,%10111111,%10111111,%10011111,%01000000,%00111111)
+bar_chars:
+	.for (var f=0;f<2;f++) {
+		.var src = (f==0) ? slot_empty : slot_full
+		.for (var k=0;k<8;k++) .byte src.get(k)              // top left
+		.for (var k=0;k<8;k++) .byte rev8(src.get(k))        // top right
+		.for (var k=0;k<8;k++) .byte src.get(k+8)            // bottom left
+		.for (var k=0;k<8;k++) .byte rev8(src.get(k+8))      // bottom right
+	}
+
 init_charset: {
 	sei
 	lda #$33                        // CPU sees the character ROM
@@ -87,6 +109,12 @@ init_charset: {
 	iny
 	cpy #(custom_chars_end-custom_chars)
 	bne !-
+	ldy #63
+!:
+	lda bar_chars,y
+	sta CHARSET+CH_BAR*8,y
+	dey
+	bpl !-
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
 	rts
@@ -775,20 +803,30 @@ msg_clear: {
 }
 msg_timer:	.byte 0
 
+// big power bar, top centre of the playfield: weapon level 0..4 -> 1..5 full slots
 draw_power: {
-	ldx #0
-!:
-	lda #CH_SLOT_ON                 // weapon level 0..4 -> 1..5 slots
-	cpx power
-	beq *+6
-	bcc *+4
-	lda #CH_SLOT
-	sta SCREEN+14*40+31,x
-	lda #7
-	sta $d800+14*40+31,x
-	inx
-	cpx #5
-	bne !-
+	.for (var i=0;i<5;i++) {
+		.var a = SCREEN+BAR_ROW*40+BAR_COL+i*3
+		.var c = $d800+BAR_ROW*40+BAR_COL+i*3
+		ldy #CH_BAR
+		lda power
+		cmp #i
+		bcc !+
+		ldy #CH_BAR+4
+	!:
+		sty a
+		iny
+		sty a+1
+		iny
+		sty a+40
+		iny
+		sty a+41
+		lda #7
+		sta c
+		sta c+1
+		sta c+40
+		sta c+41
+	}
 	rts
 }
 

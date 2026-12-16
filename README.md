@@ -17,7 +17,7 @@ Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, 
 Shot enemies drop capsules and sometimes a **heart** (extra life).
 
 ### Weapons
-The POWER bar shows the weapon level (1-5 slots):
+The power bar at the top of the playfield shows the weapon level (1-5 slots):
 
 1. one small shot
 2. one bigger shot
@@ -34,7 +34,7 @@ lowers it: dodge it by turning. Losing a life halves the level.
 - `levels.asm` – level scripting macros and the 6 levels + endless timeline
 - `sfx.asm` – SID sound effects (all 3 voices, no music): edit the `sfxDef` table
 - `hof.asm` – hall of fame tables, name entry, attract mode
-- `chars.asm` – custom charset: character bullets, stars, walls, power bar, messages
+- `chars.asm` – custom charset: character bullets, stars, walls, big power bar, messages
 - `tools/make_sprites.py` – the hires sprites as editable ASCII art → `sprites_hires.bin`
   (`make sprites_hires.bin`, preview in `build/sprites_preview.png`)
 
