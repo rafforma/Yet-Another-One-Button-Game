@@ -3,7 +3,9 @@
 #        make boss       -> test build: the boss appears at once, start in VICE
 #                           (also "make run boss")
 #        make cover      -> media/cover.png (320x200 space scene + title, needs VICE chargen ROM)
-#        make release    -> exomizer-packed build/release/yaobg.prg (needs exomizer in PATH)
+#        make release    -> exomizer-packed build/release/yaobg-X.Y.Z.prg with the
+#                           version from VERSION, then VERSION goes to X.Y.Z+1
+#                           (needs exomizer in PATH)
 # Override the assembler path with: make KICKASS=/path/to/KickAss.jar
 
 KICKASS ?= $(HOME)/experiment/C64Demo-PublicReleases/Delirious11/Extras/KickAss/KickAss.jar
@@ -13,14 +15,15 @@ EXO     ?= exomizer
 
 SRC  = game.asm
 PRG  = yaobg.prg
-DEPS = $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin panels.asm
+VER := $(shell cat VERSION)
+DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin panels.asm
 OUT  = build
 
 all: $(OUT)/$(PRG)
 
 $(OUT)/$(PRG): $(DEPS)
 	@mkdir -p $(OUT)
-	$(JAVA) -jar $(KICKASS) $(SRC) -odir $(OUT) -o $(OUT)/$(PRG) -symbolfile -showmem
+	$(JAVA) -jar $(KICKASS) $(SRC) :devversion=$(VER) -odir $(OUT) -o $(OUT)/$(PRG) -symbolfile -showmem
 
 sprites_hires.bin hud_font.asm: tools/make_sprites.py
 	python3 tools/make_sprites.py --preview
@@ -39,15 +42,20 @@ endif
 # test build with the boss right away (normal build untouched)
 boss: $(DEPS)
 	@mkdir -p $(OUT)/boss
-	$(JAVA) -jar $(KICKASS) $(SRC) :bossnow=1 -odir $(OUT)/boss -o $(OUT)/boss/$(PRG)
+	$(JAVA) -jar $(KICKASS) $(SRC) :bossnow=1 :devversion=$(VER) -odir $(OUT)/boss -o $(OUT)/boss/$(PRG)
 	$(VICE) -autostartprgmode 1 -autostart $(OUT)/boss/$(PRG)
 
 cover: tools/make_cover.py tools/make_panels.py
 	python3 tools/make_cover.py
 
-release: $(OUT)/$(PRG)
+# release build of the current VERSION, then the next release gets X.Y.Z+1
+release: $(DEPS)
 	@mkdir -p $(OUT)/release
-	$(EXO) sfx basic -o $(OUT)/release/$(PRG) $<
+	$(JAVA) -jar $(KICKASS) $(SRC) :version=$(VER) -odir $(OUT)/release -o $(OUT)/release/unpacked.prg
+	$(EXO) sfx basic -o $(OUT)/release/yaobg-$(VER).prg $(OUT)/release/unpacked.prg
+	@rm -f $(OUT)/release/unpacked.prg
+	@awk -F. '{ printf "%d.%d.%d\n", $$1, $$2, $$3 + 1 }' VERSION > VERSION.tmp && mv VERSION.tmp VERSION
+	@echo "released $(OUT)/release/yaobg-$(VER).prg, next version: $$(cat VERSION)"
 
 clean:
 	rm -rf $(OUT)

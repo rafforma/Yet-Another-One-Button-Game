@@ -723,6 +723,11 @@ pcol:
 	jsr print_strings
 }
 
+// version shown on the title: :version=X.Y.Z from "make release",
+// "DEV X.Y.Z" from the normal builds (:devversion=X.Y.Z)
+.var VERSION_TXT = "DEV"
+.if (cmdLineVars.containsKey("devversion")) .eval VERSION_TXT = "DEV " + cmdLineVars.get("devversion")
+.if (cmdLineVars.containsKey("version")) .eval VERSION_TXT = "V" + cmdLineVars.get("version")
 .macro scrText(row,col,color,txt) {
 	// colour RAM 8-15 means multicolour (side panels): texts must stay hires
 	.errorif color > 7, "scrText: hires text needs colour 0-7"
@@ -2078,6 +2083,7 @@ title_txt:
 	scrText(10,13,3,"PROGRAMMED BY")
 	scrText(11,14,7,"ANNINAGAMES")
 	scrText(22,13,3,"HI SCORE 0000")
+	scrText(24,20-floor(VERSION_TXT.size()/2),3,VERSION_TXT)
 	.word $ffff
 newrec_txt:
 	scrText(18,14,7,"NEW RECORD!")
