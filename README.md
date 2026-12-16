@@ -15,7 +15,7 @@ keep coming, each level harder than the one before
 (denser waves, faster enemies, quicker shots; maximum from level 16).
 The 6 hand-made wave patterns repeat, with a boss every 3rd level.
 
-Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, and a giant boss made of characters that slides sideways, lets enemies out of its eyes and fires a laser (watch the red warning line).
+Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, and a giant boss made of characters that slides sideways, lets eye monsters out of its eyes (one shot, then they drop) and fires a laser (watch the red warning line).
 Shot enemies drop capsules and sometimes a **heart** (extra life).
 
 ### Weapons

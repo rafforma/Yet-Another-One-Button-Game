@@ -39,8 +39,6 @@ boss_start: {
 	sta laser_state
 	lda #1
 	sta boss_dir
-	lda #3
-	sta boss_kind
 	lda #60
 	sta boss_spawn
 	lda #7
@@ -161,8 +159,9 @@ redraw:
 	jmp boss_draw
 }
 
-// every 3x the shooting interval an enemy comes out of an eye (left, right
-// in turn): skulls, and every 3rd time a bat. At most 6 enemies in play.
+// every 3x the shooting interval an eye sprite comes out of one of the
+// boss's eyes (left, right in turn): it fires once, then drops.
+// At most 6 enemies in play.
 eye_spawn: {
 	dec boss_spawn
 	bne out
@@ -176,17 +175,15 @@ eye_spawn: {
 	lda boss_eye                    // left / right eye in turn
 	eor #1
 	sta boss_eye
-	lda #MODEL_SKULL                // every 3rd one a bat
-	dec boss_kind
-	bne !+
-	lda #3
-	sta boss_kind
-	lda #MODEL_BAT
-!:
+	lda #MODEL_EYE
 	jsr model_alloc
 	cmp #$ff
 	beq out
 	tax
+	lda #3                          // eye: last shooting phase -> one shot,
+	sta sprite_var2,x               // then it drops
+	lda #25
+	sta sprite_var,x
 	lda boss_x                      // x = eye centre + boss_x*8
 	asl
 	asl
@@ -494,7 +491,6 @@ boss_x:		.byte 0
 boss_dir:	.byte 1
 boss_spawn:	.byte 0
 boss_eye:	.byte 0
-boss_kind:	.byte 3
 bd_r:		.byte 0
 bd_lo:		.byte 0
 bd_hi:		.byte 0
