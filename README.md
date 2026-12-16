@@ -8,7 +8,7 @@ shoot the falling skulls and don't run into the ones that have landed.
 One button: joystick fire (port 2 or 1) or SPACE.
 Press the button on the title screen to play.
 Leave the title alone for a few seconds to see the **hall of fame** (top 5).
-Made the top 5? Enter your 3 letters arcade style: **hold** to scroll A-Z, **tap** to confirm.
+Made the top 5? Enter your 3 letters arcade style: **tap** for the next letter, **hold** to confirm.
 
 The game is endless and seamless: no level banners or pauses, the waves just
 keep coming, each level harder than the one before

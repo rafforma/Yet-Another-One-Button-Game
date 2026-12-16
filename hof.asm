@@ -9,8 +9,7 @@
 .var HOF_ROW0   = 9                  // first row of the table
 .var NAME_ROW   = 12
 .var NAME_COL   = 18
-.var HOLD_SCROLL = 15                // frames before the letters start scrolling
-.var SCROLL_RATE = 7                 // frames per letter while holding
+.var HOLD_OK     = 20                // frames held to confirm a letter (a tap = next letter)
 
 .encoding "screencode_upper"
 hof_names:
@@ -34,8 +33,8 @@ hof_press_txt:
 entry_txt:
 	scrText(3,14,7,"HALL OF FAME")
 	scrText(6,15,1,"YOUR NAME")
-	scrText(17,14,3,"HOLD: CHOOSE")
-	scrText(18,14,3,"TAP:  OK")
+	scrText(17,14,3,"TAP:  LETTER")
+	scrText(18,14,3,"HOLD: OK")
 	.word $ffff
 
 // A = mode -> X = first entry (one table now: always 0)
@@ -307,27 +306,30 @@ loop:
 	lda joy
 	and #$10
 	beq released
-	inc ne_hold                     // holding: scroll the letter
+	lda ne_hold                     // holding: confirm once, after HOLD_OK
+	cmp #HOLD_OK
+	beq loop                        // already confirmed: wait for release
+	inc ne_hold
 	lda ne_hold
-	cmp #HOLD_SCROLL
-	bcc loop
-	sec
-	sbc #HOLD_SCROLL
-!:
-	cmp #SCROLL_RATE                // (hold-15) mod 7 == 0 ?
-	bcc !+
-	sbc #SCROLL_RATE
-	jmp !-
-!:
-	cmp #0
+	cmp #HOLD_OK
 	bne loop
-	lda ne_hold
-	cmp #250
-	bcc !+
-	lda #HOLD_SCROLL                // keep counting while held for long
-	sta ne_hold
-!:
+	lda #SFX_START                  // a hold: confirm the letter
+	jsr sfx_play
+	inc ne_pos
 	ldx ne_pos
+	cpx #3
+	beq done
+	lda #1
+	sta name_buf,x
+	jmp loop
+released:
+	lda ne_hold
+	beq loop
+	cmp #HOLD_OK
+	lda #0
+	sta ne_hold
+	bcs loop                        // it was a hold: already handled
+	ldx ne_pos                      // a tap: next letter
 	inc name_buf,x
 	lda name_buf,x
 	cmp #27
@@ -337,22 +339,6 @@ loop:
 !:
 	lda #SFX_TAP
 	jsr sfx_play
-	jmp loop
-released:
-	lda ne_hold
-	beq loop
-	cmp #HOLD_SCROLL
-	lda #0
-	sta ne_hold
-	bcs loop                        // it was a hold: just stop scrolling
-	lda #SFX_START                  // a tap: confirm the letter
-	jsr sfx_play
-	inc ne_pos
-	ldx ne_pos
-	cpx #3
-	beq done
-	lda #1
-	sta name_buf,x
 	jmp loop
 done:
 	jsr draw_name
