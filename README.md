@@ -57,3 +57,7 @@ Test builds with a simulated button (for unattended runs in VICE):
 `java -jar KickAss.jar game.asm :autoplay=1 [:shortlevel=1] [:startpower=N] [:lowhof=1] [:bossnow=1] [:bossweak=1] [:bosstough=1]`
 
 `old/` holds earlier experimental versions of the source, kept for reference.
+
+## Credits
+
+Programmed by AnninaGems.
