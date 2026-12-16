@@ -2,6 +2,7 @@
 #        make run        -> build and start in VICE
 #        make boss       -> test build: the boss appears at once, start in VICE
 #                           (also "make run boss")
+#        make run release -> start the latest release in VICE (no new release)
 #        make cover      -> media/cover.png (320x200 space scene + title, needs VICE chargen ROM)
 #        make release    -> exomizer-packed build/release/yaobg-X.Y.Z.prg with the
 #                           version from VERSION, then VERSION goes to X.Y.Z+1
@@ -31,8 +32,10 @@ sprites_hires.bin hud_font.asm: tools/make_sprites.py
 panels.asm: tools/make_panels.py tools/boss_art.py
 	python3 tools/make_panels.py --preview
 
-# "make run boss" = "make boss": run starts only the boss build then
-ifneq ($(filter boss,$(MAKECMDGOALS)),)
+# "make run boss" = "make boss": run starts only the boss build then;
+# "make run release" starts the latest release without making a new one
+RUN_RELEASE := $(and $(filter run,$(MAKECMDGOALS)),$(filter release,$(MAKECMDGOALS)))
+ifneq ($(filter boss,$(MAKECMDGOALS))$(RUN_RELEASE),)
 run: ;
 else
 run: $(OUT)/$(PRG)
@@ -48,6 +51,13 @@ boss: $(DEPS)
 cover: tools/make_cover.py tools/make_panels.py
 	python3 tools/make_cover.py
 
+ifneq ($(RUN_RELEASE),)
+release:
+	@latest=$$(ls -v $(OUT)/release/yaobg-*.prg 2>/dev/null | tail -1); \
+	if [ -z "$$latest" ]; then echo "no release yet: make release"; exit 1; fi; \
+	echo "running $$latest"; \
+	$(VICE) -autostartprgmode 1 -autostart $$latest
+else
 # release build of the current VERSION, then the next release gets X.Y.Z+1
 release: $(DEPS)
 	@mkdir -p $(OUT)/release
@@ -56,6 +66,7 @@ release: $(DEPS)
 	@rm -f $(OUT)/release/unpacked.prg
 	@awk -F. '{ printf "%d.%d.%d\n", $$1, $$2, $$3 + 1 }' VERSION > VERSION.tmp && mv VERSION.tmp VERSION
 	@echo "released $(OUT)/release/yaobg-$(VER).prg, next version: $$(cat VERSION)"
+endif
 
 clean:
 	rm -rf $(OUT)

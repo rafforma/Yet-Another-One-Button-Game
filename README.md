@@ -56,6 +56,7 @@ make                      # build/yaobg.prg
 make run                  # build and start in VICE (x64sc)
 make boss                 # test build: the boss appears at once
 make cover                # media/cover.png
+make run release          # start the latest release in VICE
 make release              # packed build/release/yaobg-X.Y.Z.prg (needs exomizer),
                           # X.Y.Z from VERSION, which then goes to X.Y.Z+1
 make KICKASS=/path/KickAss.jar   # if KickAss.jar lives elsewhere
