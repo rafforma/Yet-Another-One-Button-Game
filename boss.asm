@@ -235,6 +235,8 @@ laser_update: {
 	sta laser_time
 	lda #CH_BEAM
 	sta laser_ch
+	lda #1                          // starts white
+	sta laser_c
 	lda #SFX_LASER
 	jsr sfx_play
 	jmp laser_draw
@@ -244,12 +246,18 @@ going:
 	lda laser_state
 	cmp #2
 	bne out
-	lda boss_t                      // beam flickers white / cyan / yellow
+	lda boss_t                      // beam colour: white / cyan / yellow,
+	and #3                          // changing every 4 frames
+	bne hit
+	lda boss_t
+	lsr
+	lsr
 	and #3
 	tax
 	lda beam_cols,x
 	sta laser_c
 	jsr laser_draw
+hit:
 	// hit test: the ship spans x+4 .. x+20, the beam col*8+24 .. +16
 	ldy playerid
 	lda laser_col

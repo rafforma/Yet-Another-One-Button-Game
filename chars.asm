@@ -37,7 +37,7 @@ custom_chars:
 	.fill 8, %00000111
 	// boss laser: dotted warning line, then the beam (2 chars wide)
 	.byte %00011000,0,%00011000,0,%00011000,0,%00011000,0
-	.byte %10111101,%11011011,%11111111,%01111110,%10111101,%11011011,%11111111,%01111110
+	.fill 8, %11111111                // beam: solid, only its colour changes
 	// medium bullets: 4 pixels wide
 	.var med = List().add(%0110, %1111, %1111, %1111)
 	.for (var xo=0;xo<2;xo++) {
