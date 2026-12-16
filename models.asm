@@ -1215,6 +1215,7 @@ hud_spawn: {
 	lda #HUD_Y
 	sta sprite_pos_y_lo,y
 	lda #$ff                        // force a redraw
+	sta pw_shown
 	sta hud_lives
 	sta hud_level
 	sta hud_force

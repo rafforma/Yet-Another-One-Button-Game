@@ -19,7 +19,7 @@
 */
 // (tiles.asm: imported by game.asm before levels.asm)
 
-.var SCR_TOP    = 2                 // first row that scrolls (0-1: power bar)
+// SCR_TOP (chars.asm): first row that scrolls
 .var SCR_SPEED  = 128               // 256ths of a pixel a frame
 .var SCR_TAIL   = 25-SCR_TOP        // empty rows after a section: out of view
 .var zp_src     = $f7               // map row being read
@@ -156,6 +156,7 @@ scroll_update: {
 	jsr next_row                    // 7 -> 0: one row down
 	jsr bullets_hide
 	jsr ebullets_hide
+	jsr msg_hide
 	inc sc_coarse
 	rts
 fine:
@@ -257,6 +258,7 @@ now:
 	sta d011f
 	sta $d011
 	jsr shift_rows
+	jsr msg_again
 	lda #0
 	sta sc_coarse
 	ldx #24                         // the stars follow
@@ -266,7 +268,9 @@ now:
 	lda star_kind-1,x
 	sta star_kind,x
 	dex
-	cpx #SCR_TOP
+	.if (SCR_TOP>0) {
+		cpx #SCR_TOP
+	}
 	bne !-
 	lda #$ff                        // a new star in the new row, perhaps
 	sta star_at+SCR_TOP

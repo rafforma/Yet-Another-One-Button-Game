@@ -16,12 +16,12 @@
 }
 .pc = $b000 "Scroll move (1)"
 shift_rows: {
-	.for (var r=24;r>=14;r--) shiftRow(r)
+	.for (var r=24;r>=15;r--) shiftRow(r)
 	jmp shift_rows2
 }
 .pc = $c000 "Scroll move (2)"
 shift_rows2: {
-	.for (var r=13;r>SCR_TOP;r--) shiftRow(r)
+	.for (var r=14;r>SCR_TOP;r--) shiftRow(r)
 	.for (var c=0;c<16;c++) {
 		lda nr_chr+c
 		sta SCREEN+SCR_TOP*40+COL_LEFT+c

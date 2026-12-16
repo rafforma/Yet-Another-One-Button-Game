@@ -7,6 +7,9 @@
 */
 .var BG          = 6                 // blue
 .var CHARSET     = bank+$2000
+.var SCR_TOP     = 2                 // first row of the scrolling playfield: rows
+                                    // 0-1 stay empty (the move ends with the top
+                                    // rows, the ones the beam meets first)
 .var SCREEN      = bank+$0400
 .var COL_LEFT    = 12                // first / last playfield column
 .var COL_RIGHT   = 27
@@ -17,8 +20,6 @@
 .var CH_WARN     = $ea               // boss laser: warning line
 .var CH_BEAM     = $eb               // boss laser: beam
 .var CH_BAR      = $c0               // $c0-$c3 empty slot, $c4-$c7 full slot (2x2 chars)
-.var BAR_ROW     = 0
-.var BAR_COL     = 13                // 5 slots, 2 chars + 1 gap: columns 13..26
 .var CH_BULLET   = $f0               // $f0-$f7: small, 4 x offsets * 2 halves
 .var CH_BULLET_M = $ec               // $ec-$ef: medium, 2 x offsets * 2 halves
 .var CH_BULLET_L = $fc               // $fc-$fe: large (8 tall): whole, top part, bottom part
@@ -223,6 +224,12 @@ stars_init: {
 	and #3
 	sta star_kind,x
 next:
+	dex
+	cpx #SCR_TOP                    // rows 0-1: empty (above the scrolling
+	bcs !-                          // playfield)
+!:
+	lda #$ff
+	sta star_at,x
 	dex
 	bpl !-
 	ldx #3                          // the four glyphs: empty, dot on row 0
@@ -441,6 +448,8 @@ placed:
 	lsr
 	lsr
 	sta pb_hy,x
+	lda #$ff                        // not drawn yet
+	sta pb_dhy,x
 	lda #1
 	sta pb_on,x
 wall:
@@ -574,7 +583,22 @@ done:
 */
 pb_put: {
 	stx pp_x
+	lda pp_mode                     // drawing: where the scrolled playfield
+	beq !+                          // shows its real height
+	jsr fine_half
+	sta pp_row
 	lda pb_hy,x
+	sec
+	sbc pp_row
+	sta pb_dhy,x
+!:
+	lda pb_dhy,x
+	cmp #50                         // (also < 0): not on the screen
+	bcc !+
+	lda #$ff
+	sta pb_dhy,x
+	rts
+!:
 	lsr
 	sta pp_row
 	jsr pb_char
@@ -584,7 +608,7 @@ pb_put: {
 	lda pb_kind,x
 	cmp #2
 	bne done
-	lda pb_hy,x
+	lda pb_dhy,x
 	and #1
 	beq done
 	inc pp_row
@@ -633,7 +657,7 @@ pb_char: {
 	lda pb_xo,x
 	asl
 	sta bu_tmp
-	lda pb_hy,x
+	lda pb_dhy,x
 	and #1
 	ora bu_tmp
 	sty pc_y                        // callers use Y as the column
@@ -656,6 +680,7 @@ pb_on:	.fill NB,0
 pb_col:	.fill NB,0
 pb_xo:	.fill NB,0
 pb_hy:	.fill NB,0
+pb_dhy:	.fill NB,$ff                    // half row where it is drawn ($ff: nowhere)
 pb_px:	.fill NB,0
 
 /*
@@ -683,6 +708,8 @@ spawn_ebullet: {
 found:
 	lda es_hy
 	sta eb_hy,x
+	lda #$ff                        // not drawn yet
+	sta eb_dhy,x
 	lda es_x
 	sec
 	sbc #24
@@ -758,18 +785,7 @@ next:
 	bne !+
 	jmp skip
 !:
-	lda eb_hy,x
-	lsr
-	ldy eb_col,x
-	setRow()
-	ldx bu_i
-	jsr eb_char
-	cmp (zp_scr),y
-	bne !+
-	lda eb_hy,x                     // the ship's character back, or space
-	lsr
-	jsr cell_under
-!:
+	jsr eb_erase
 	lda eb_vl,x                     // sideways (aimed / fan bullets)
 	ora eb_vh,x
 	beq vert
@@ -837,7 +853,18 @@ gone:
 !:
 	jmp player_hit                  // clears all enemy bullets
 draw:
+	jsr fine_half                   // where the scrolled playfield shows it
+	sta bu_tmp
 	lda eb_hy,x
+	sec
+	sbc bu_tmp
+	sta eb_dhy,x
+	cmp #50                         // (also < 0): not drawn
+	bcc !+
+	lda #$ff
+	sta eb_dhy,x
+	jmp skip
+!:
 	lsr
 	ldy eb_col,x
 	setRow()
@@ -863,11 +890,46 @@ skip:
 done:
 	rts
 }
+/*
+	Bullets on the scrolling playfield: the fine scroll moves the characters
+	up to 3 pixels up / 4 down. A bullet is drawn on the half character
+	nearest to its real height (dhy = hy - fine_half, at most 2 pixels
+	off) and erased where it was drawn; hits use the real height.
+*/
+// A = the fine scroll of the next frame in half characters (-1, 0, +1)
+fine_half: {
+	lda d011v
+	and #7
+	tay
+	lda fh_tab,y
+	rts
+}
+fh_tab:	.byte $ff, $ff, 0, 0, 0, 1, 1, 1
+
+// enemy bullet X (= bu_i) off the screen, from where it was drawn
+eb_erase: {
+	lda eb_dhy,x
+	cmp #50
+	bcs out
+	lsr
+	ldy eb_col,x
+	setRow()
+	ldx bu_i
+	jsr eb_char
+	cmp (zp_scr),y
+	bne out
+	lda eb_dhy,x
+	lsr
+	jsr cell_under
+out:
+	rts
+}
+
 eb_char: {
 	lda eb_xo,x
 	asl
 	sta bu_tmp
-	lda eb_hy,x
+	lda eb_dhy,x
 	and #1
 	ora bu_tmp
 	ora #CH_EBULLET
@@ -895,17 +957,8 @@ next:
 	lda eb_on,x
 	beq skip
 	stx bu_i
-	lda eb_hy,x
-	lsr
-	ldy eb_col,x
-	setRow()
+	jsr eb_erase
 	ldx bu_i
-	jsr eb_char
-	cmp (zp_scr),y
-	bne skip
-	lda eb_hy,x
-	lsr
-	jsr cell_under
 skip:
 	dex
 	bpl next
@@ -921,18 +974,8 @@ next:
 	lda eb_on,x
 	beq skip
 	stx bu_i
-	lda eb_hy,x
-	lsr
-	ldy eb_col,x
-	setRow()
+	jsr eb_erase
 	ldx bu_i
-	jsr eb_char
-	cmp (zp_scr),y
-	bne !+
-	lda eb_hy,x
-	lsr
-	jsr cell_under
-!:
 	lda #0
 	sta eb_on,x
 skip:
@@ -948,6 +991,7 @@ eb_on:	.fill NEB,0
 eb_col:	.fill NEB,0
 eb_xo:	.fill NEB,0
 eb_hy:	.fill NEB,0
+eb_dhy:	.fill NEB,$ff                   // half row where it is drawn ($ff: nowhere)
 eb_px:	.fill NEB,0
 eb_fr:	.fill NEB,0                     // x fraction
 eb_vl:	.fill NEB,0                     // x speed, 8.8 signed: fraction
@@ -966,8 +1010,10 @@ show_msg: {
 	jsr msg_clear
 	pla
 	sta $03
+	sta msg_hi
 	pla
 	sta $02
+	sta msg_lo
 	jsr print_strings
 	lda #60
 	sta msg_timer
@@ -996,33 +1042,71 @@ msg_clear: {
 	rts
 }
 msg_timer:	.byte 0
+msg_lo:	.byte 0                        // the text shown (printed again after
+msg_hi:	.byte 0                        // the playfield moved)
 
-// big power bar, top centre of the playfield: weapon level 0..4 -> 1..5 full slots
-draw_power: {
-	.for (var i=0;i<5;i++) {
-		.var a = SCREEN+BAR_ROW*40+BAR_COL+i*3
-		.var c = $d800+BAR_ROW*40+BAR_COL+i*3
-		ldy #CH_BAR
-		lda power
-		cmp #i
-		bcc !+
-		ldy #CH_BAR+4
-	!:
-		sty a
-		iny
-		sty a+1
-		iny
-		sty a+40
-		iny
-		sty a+41
-		lda tm+7
-		sta c
-		sta c+1
-		sta c+40
-		sta c+41
-	}
+// around a move of the playfield: the message off, then back on its row
+msg_hide: {
+	lda msg_timer
+	beq !+
+	jmp msg_clear
+!:
 	rts
 }
+msg_again: {
+	lda msg_timer
+	beq !+
+	lda msg_lo
+	sta $02
+	lda msg_hi
+	sta $03
+	jmp print_strings
+!:
+	rts
+}
+
+/*
+	POWER: 5 pips under "Level" in the HUD sprite (rows 16-20 of its
+	frame): the playfield scrolls under it, the characters would move.
+	Weapon level 0..4 -> 1..5 full pips; drawn only when it changes.
+*/
+.var PIPS_DATA = bank+$800+(F_HUD_C-SPR_BASE)*64+16*3
+draw_power: {
+	lda power
+	cmp pw_shown
+	beq out
+	sta pw_shown
+	cmp #5
+	bcc !+
+	lda #4
+!:
+	tax                             // table offset: level * 15
+	lda pips_off,x
+	tax
+	ldy #0
+!:
+	lda pips,x
+	sta PIPS_DATA,y
+	inx
+	iny
+	cpy #15
+	bne !-
+out:
+	rts
+}
+pw_shown:	.byte $ff                  // $ff: draw again (hud_spawn)
+pips_off:	.fill 5, i*15
+pips:
+	.for (var n=1;n<=5;n++) {
+		.for (var r=0;r<5;r++) {
+			.var v = 0
+			.for (var k=0;k<5;k++) {
+				.var bits = (k<n || r==0 || r==4) ? %1111 : %1001
+				.eval v = v | (bits << (20-5*k))
+			}
+			.byte (v>>16)&255, (v>>8)&255, v&255
+		}
+	}
 
 .encoding "screencode_upper"
 msg_power:
