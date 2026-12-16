@@ -46,6 +46,32 @@
 	ev(L, t, MODEL_BOSS_TL, lane(3))
 }
 
+/*
+	ARCADE PROTOTYPE: every enemy has a polarity, LIGHT or DARK, stored in
+	bit 0 of its x (lanes are even). The p_ macros take it as last argument.
+*/
+.const LIGHT = 0
+.const DARK  = 1
+.macro p_line(L, t, model, n, dt, x, pol) {
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, x+pol)
+}
+.macro p_sweep(L, t, model, n, dt, k0, dk, pol) {
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(k0+i*dk)+pol)
+}
+// random lanes, polarity alternating
+.macro p_rain2(L, t, model, n, dt) {
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(14))+mod(i,2))
+}
+.macro p_row(L, t, model, lanes, pol) {
+	.for (var i=0;i<lanes.size();i++) ev(L, t, model, lane(lanes.get(i))+pol)
+}
+// a string of n swoopers from the left (side 0) or the right (side 1)
+.macro p_swoop(L, t, side, n, dt, pol) {
+	.var m = side==0 ? MODEL_SWOOP_L : MODEL_SWOOP_R
+	.var x = side==0 ? lane(1) : lane(10)
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, m, x+pol)
+}
+
 .macro spawnAt(tm,spwid,posx,posy) {
 	.byte <(tm)
 	.byte >(tm)
@@ -68,103 +94,106 @@
 	The game is endless: level n uses pattern (n-1) mod 6 and the
 	difficulty table in models.asm. A boss every 3rd level.
 
-	LEVEL 1 - skulls only, learn to shoot and turn
+	LEVEL 1 - light swoopers, then dark ones: learn to switch
 */
 level_1_data: {
 	.var L = List()
 	.if (shortlevel) {
-		w_line(L, 50, MODEL_SKULL, 3, 60, lane(6))
+		p_swoop(L, 50, 0, 3, 20, LIGHT)
 	} else {
-		w_line(L,   50, MODEL_SKULL, 3, 80, lane(6))
-		w_sweep(L,  350, MODEL_SKULL, 6, 45, 0, 2)
-		w_sweep(L,  650, MODEL_SKULL, 6, 45, 13, -2)
-		w_rain(L,  950, MODEL_SKULL, 12, 50)
-		w_row(L, 1600, MODEL_SKULL, List().add(1,12))
-		w_row(L, 1700, MODEL_SKULL, List().add(4,9))
-		w_row(L, 1800, MODEL_SKULL, List().add(1,6,12))
+		p_swoop(L,   50, 0, 5, 18, LIGHT)
+		p_swoop(L,  300, 1, 5, 18, DARK)
+		p_row(L,    550, MODEL_SKULL, List().add(2,5,8,11), LIGHT)
+		p_row(L,    650, MODEL_SKULL, List().add(3,6,9,12), DARK)
+		p_line(L,   800, MODEL_EYE, 1, 1, lane(6), LIGHT)
+		p_swoop(L,  900, 0, 5, 18, DARK)
+		p_swoop(L, 1000, 1, 5, 18, LIGHT)
+		p_rain2(L, 1250, MODEL_SKULL, 12, 30)
 	}
 	emitLevel(L)
 }
 
 /*
-	LEVEL 2 - bats zig-zag
+	LEVEL 2 - eyes fill the screen with bullets of their colour
 */
 level_2_data: {
 	.var L = List()
 	.if (shortlevel) {
-		w_line(L, 50, MODEL_BAT, 2, 80, lane(6))
+		p_line(L, 50, MODEL_EYE, 2, 60, lane(6), DARK)
 	} else {
-		w_line(L,   50, MODEL_BAT,   2, 150, lane(6))
-		w_rain(L,  350, MODEL_SKULL, 10, 45)
-		w_rain(L,  400, MODEL_BAT,   4, 110)
-		w_sweep(L,  900, MODEL_BAT,   5, 60, 1, 3)
-		w_rain(L, 1250, MODEL_SKULL, 12, 35)
-		w_rain(L, 1300, MODEL_BAT,   4, 100)
+		p_row(L,     50, MODEL_EYE, List().add(2,10), DARK)
+		p_swoop(L,  250, 0, 6, 16, LIGHT)
+		p_row(L,    450, MODEL_EYE, List().add(4,8), LIGHT)
+		p_swoop(L,  650, 1, 6, 16, DARK)
+		p_sweep(L,  850, MODEL_BAT, 6, 30, 1, 2, LIGHT)
+		p_row(L,   1100, MODEL_EYE, List().add(1,6,11), DARK)
+		p_rain2(L, 1300, MODEL_SKULL, 14, 25)
 	}
 	emitLevel(L)
 }
 
 /*
-	LEVEL 3 - armoured beetles, then the first boss
+	LEVEL 3 - armour of both colours, then the boss (left eye light,
+	right eye dark)
 */
 level_3_data: {
 	.var L = List()
 	.if (shortlevel) {
-		w_line(L, 50, MODEL_BEETLE, 1, 1, lane(6))
-		w_boss(L, 200)
+		w_boss(L, 100)
 	} else {
-		w_line(L,   50, MODEL_BEETLE, 1, 1, lane(6))
-		w_row(L,  250, MODEL_BEETLE, List().add(2,10))
-		w_rain(L,  500, MODEL_SKULL,  10, 40)
-		w_line(L,  550, MODEL_BEETLE, 3, 150, lane(7))
-		w_sweep(L, 1050, MODEL_BAT,    6, 45, 12, -2)
-		w_rain(L, 1350, MODEL_SKULL,  8, 40)
-		w_boss(L, 1800)
+		p_row(L,     50, MODEL_BEETLE, List().add(3,10), LIGHT)
+		p_swoop(L,  200, 0, 5, 18, DARK)
+		p_swoop(L,  300, 1, 5, 18, LIGHT)
+		p_row(L,    500, MODEL_BEETLE, List().add(3,10), DARK)
+		p_row(L,    650, MODEL_EYE, List().add(2,6,10), LIGHT)
+		p_rain2(L,  900, MODEL_BAT, 8, 40)
+		w_boss(L, 1400)
 	}
 	emitLevel(L)
 }
 
 /*
-	LEVEL 4 - eyes shoot back
+	LEVEL 4 - crossing swoopers of opposite colours
 */
 level_4_data: {
 	.var L = List()
-	w_line(L,   50, MODEL_EYE,    1, 1, lane(6))
-	w_rain(L,  200, MODEL_SKULL,  6, 50)
-	w_row(L,  550, MODEL_EYE,    List().add(1,11))
-	w_rain(L,  750, MODEL_SKULL,  12, 35)
-	w_line(L,  800, MODEL_EYE,    2, 250, lane(5))
-	w_rain(L, 1250, MODEL_BAT,    6, 70)
-	w_line(L, 1300, MODEL_BEETLE, 2, 150, lane(8))
+	p_swoop(L,   50, 0, 6, 16, LIGHT)
+	p_swoop(L,   58, 1, 6, 16, DARK)
+	p_row(L,    300, MODEL_EYE, List().add(2,10), LIGHT)
+	p_row(L,    320, MODEL_EYE, List().add(6), DARK)
+	p_swoop(L,  550, 0, 6, 16, DARK)
+	p_swoop(L,  558, 1, 6, 16, LIGHT)
+	p_rain2(L,  800, MODEL_SKULL, 16, 22)
+	p_line(L,  1000, MODEL_BEETLE, 2, 120, lane(6), DARK)
 	emitLevel(L)
 }
 
 /*
-	LEVEL 5 - everything at once
+	LEVEL 5 - everything, both colours
 */
 level_5_data: {
 	.var L = List()
-	w_rain(L,   50, MODEL_SKULL,  20, 30)
-	w_rain(L,  100, MODEL_BAT,    6, 90)
-	w_rain(L,  300, MODEL_BEETLE, 3, 200)
-	w_line(L,  400, MODEL_EYE,    2, 450, lane(3))
-	w_sweep(L, 1000, MODEL_SKULL,  8, 25, 0, 1)
-	w_sweep(L, 1250, MODEL_SKULL,  8, 25, 13, -1)
-	w_rain(L, 1500, MODEL_BAT,    5, 50)
+	p_rain2(L,   50, MODEL_SKULL, 20, 25)
+	p_row(L,    150, MODEL_EYE, List().add(1,11), DARK)
+	p_swoop(L,  400, 0, 8, 14, LIGHT)
+	p_row(L,    600, MODEL_EYE, List().add(4,8), LIGHT)
+	p_swoop(L,  700, 1, 8, 14, DARK)
+	p_sweep(L,  950, MODEL_BAT, 8, 25, 0, 2, DARK)
+	p_rain2(L, 1200, MODEL_BEETLE, 4, 80)
 	emitLevel(L)
 }
 
 /*
-	LEVEL 6 - final wave and a tougher boss
+	LEVEL 6 - final waves and a tougher boss
 */
 level_6_data: {
 	.var L = List()
-	w_rain(L,   50, MODEL_SKULL,  16, 30)
-	w_rain(L,   80, MODEL_BAT,    6, 80)
-	w_row(L,  300, MODEL_EYE,    List().add(2,10))
-	w_rain(L,  500, MODEL_BEETLE, 3, 150)
-	w_rain(L, 1100, MODEL_SKULL,  10, 25)
-	w_boss(L, 1600)
+	p_swoop(L,   50, 0, 8, 14, DARK)
+	p_swoop(L,   57, 1, 8, 14, LIGHT)
+	p_row(L,    300, MODEL_EYE, List().add(1,5,9), LIGHT)
+	p_row(L,    330, MODEL_EYE, List().add(3,7,11), DARK)
+	p_rain2(L,  600, MODEL_SKULL, 16, 20)
+	w_boss(L, 1100)
 	emitLevel(L)
 }
 

@@ -484,7 +484,12 @@ small:
 	adc pb_px,x
 	sta pb_px,x
 placed:
-	lda #(PLAYER_Y-6-50)/4
+	ldy playerid                    // from the ship's current height
+	lda sprite_pos_y_lo,y
+	sec
+	sbc #6+50
+	lsr
+	lsr
 	sta pb_hy,x
 	lda #1
 	sta pb_on,x
@@ -771,6 +776,8 @@ found:
 	adc #4
 	sta eb_px,x
 !:
+	lda es_pol
+	sta eb_pol,x
 	lda #1
 	sta eb_on,x
 	lda #SFX_ESHOT
@@ -780,6 +787,8 @@ out:
 	rts
 }
 es_save:	.byte 0
+es_pol:	.byte 0                         // polarity of the next enemy bullet
+eb_pol:	.fill NB, 0
 es_x:	.byte 0
 es_hy:	.byte 0
 
@@ -814,11 +823,13 @@ next:
 	asl
 	clc
 	adc #50
-	cmp #PLAYER_Y-3
-	bcc draw
-	cmp #PLAYER_Y+11
-	bcs draw
 	ldy playerid
+	sec
+	sbc sprite_pos_y_lo,y
+	clc
+	adc #3
+	cmp #14
+	bcs draw
 	lda eb_px,x
 	clc
 	adc #3
@@ -829,6 +840,14 @@ next:
 	adc #14
 	cmp eb_px,x
 	bcc draw
+	lda eb_pol,x                    // own polarity: absorbed
+	cmp pol
+	bne !+
+	lda #0
+	sta eb_on,x
+	jsr absorb
+	jmp skip
+!:
 	jmp player_hit                  // clears all enemy bullets
 draw:
 	lda eb_hy,x
@@ -845,7 +864,8 @@ draw:
 !:
 	jsr eb_char
 	sta (zp_scr),y
-	lda tm+1
+	lda eb_pol,x
+	jsr pol_colour
 	sta (zp_col),y
 skip:
 	ldx bu_i
@@ -984,6 +1004,9 @@ msg_max:
 	.word $ffff
 msg_pdown:
 	scrText(MSG_ROW,15,2,"POWER DOWN")
+	.word $ffff
+msg_chain:
+	scrText(MSG_ROW,16,1,"CHAIN!")
 	.word $ffff
 msg_life:
 	scrText(MSG_ROW,14,1,"EXTRA LIFE!")

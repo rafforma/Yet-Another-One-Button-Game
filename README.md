@@ -1,3 +1,11 @@
+> **Branch `arcade-proto`: arcade shooter prototype.** The joystick moves the
+> ship in 8 directions, the gun fires on its own and the button switches the
+> polarity (light = white, dark = red). Bullets of your own polarity are
+> absorbed (+1 point, every 12 a weapon level), the others kill you; enemies
+> of the other polarity take double damage; three kills of the same polarity
+> in a row make a CHAIN bonus. New enemy: swoopers on curved paths. Enemies
+> and pickups leave at the bottom.
+
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.
 

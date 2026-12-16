@@ -72,8 +72,8 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // BEETLE
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // EYE
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS (char boss: timeline marker only)
-	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS TR
-	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BL
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SWOOP L
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SWOOP R
 	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BR
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN0,    1, cb_item,  C_PDOWN)  // POWER DOWN
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)    // HUD LIVES
@@ -89,8 +89,8 @@ game_sprite_anim_die:
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
-	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
-	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
 	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
@@ -106,19 +106,19 @@ game_sprite_anim_walk:
 	modelDef(TYPE_ENEMY,  F_BEETLE0, F_BEETLE1+1, 8, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_EYE0,    F_EYE1+1,    8, cb_enemy, C_SPR)
 	modelDef(TYPE_ENEMY,  F_BOSS_TL,   F_BOSS_TL,   1, cb_none, C_SPR)
-	modelDef(TYPE_ENEMY,  F_BOSS_TL+1, F_BOSS_TL+1, 1, cb_none, C_SPR)
-	modelDef(TYPE_ENEMY,  F_BOSS_TL+2, F_BOSS_TL+2, 1, cb_none, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    5, cb_enemy, C_SPR)    // SWOOP L
+	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    5, cb_enemy, C_SPR)    // SWOOP R
 	modelDef(TYPE_ENEMY,  F_BOSS_TL+3, F_BOSS_TL+3, 1, cb_none, C_SPR)
 	modelDef(TYPE_COIN,   F_PDOWN0,  F_PDOWN1+1,  8, cb_item,  C_PDOWN)
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
 
-//                PLY SKL POW HRT BAT BTL EYE B1  B2  B3  B4  PDN
+//                PLY SKL POW HRT BAT BTL EYE BOS SWL SWR  -  PDN
 model_hp:
-	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1,  0,  0,  0,  0
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  2,  2,  1,  0,  0,  0,  0
 model_points:   // BCD
-	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0,  0,  0,  0,  0
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  4,  4,  0,  0,  0,  0,  0
 
 /*
 	CALLBACKS
@@ -144,7 +144,13 @@ walk:
 	cmp #MODEL_BEETLE
 	beq beetle
 	cmp #MODEL_EYE
-	beq eye
+	bne !+
+	jmp eye
+!:
+	cmp #MODEL_SWOOP_L
+	beq swoop
+	cmp #MODEL_SWOOP_R
+	beq swoop
 	lda skull_vy                    // skull
 	sta sprite_dir_y,x
 	jmp ground
@@ -184,6 +190,41 @@ bat:
 !:
 	jmp ground
 
+// swoopers follow swoop_path: segments of (frames, dx, dy, fire);
+// the right one mirrors dx. sprite_var = segment*4, var2 = frames left
+swoop:
+	lda sprite_var2,x
+	bne sw_run
+	ldy sprite_var,x
+	lda swoop_path,y
+	beq ground                      // end: keep going (out at the bottom)
+	sta sprite_var2,x
+	lda swoop_path+1,y
+	sta sw_dx
+	lda sprite_model_id,x
+	cmp #MODEL_SWOOP_R
+	bne !+
+	lda #0
+	sec
+	sbc sw_dx
+	sta sw_dx
+!:
+	lda sw_dx
+	sta sprite_dir_x,x
+	lda swoop_path+2,y
+	sta sprite_dir_y,x
+	lda swoop_path+3,y
+	beq !+
+	jsr enemy_shoot
+!:
+	lda sprite_var,x
+	clc
+	adc #4
+	sta sprite_var,x
+sw_run:
+	dec sprite_var2,x
+	jmp ground
+
 eye:
 	lda sprite_var2,x               // phase: 0 descend, 1-3 shooting, 4 drop
 	beq eye_descend
@@ -196,14 +237,7 @@ eye:
 	lda eye_rate
 	sta sprite_var,x
 	inc sprite_var2,x
-	lda sprite_pos_y_lo,x
-	clc
-	adc #20
-	tay
-	lda sprite_pos_x_lo,x
-	clc
-	adc #10
-	jsr spawn_ebullet
+	jsr enemy_shoot
 	jmp ground
 eye_descend:
 	lda #2
@@ -221,22 +255,16 @@ eye_drop:
 	sta sprite_dir_y,x
 
 ground:
-	lda sprite_pos_y_lo,x
-	cmp #GROUND
+	lda sprite_pol,x                // colour of its polarity
+	jsr pol_colour
+	sta sprite_color,x
+	lda sprite_pos_y_lo,x           // arcade: enemies leave at the bottom
+	cmp #250
 	bcc touch
-	lda #GROUND
-	sta sprite_pos_y_lo,x
-	lda #0
-	sta sprite_dir_x,x
-	sta sprite_dir_y,x
-	dec sprite_timeout,x            // landed enemies fade out after a while
-	bne touch
-	lda #ANIM_DIE
-	jmp model_set_anim
+	lda #4
+	sta sprite_state,x
+	rts
 touch:
-	lda sprite_pos_y_lo,x
-	cmp #205
-	bcc done
 	ldy #2
 	lda #20
 	jsr touch_player
@@ -245,6 +273,29 @@ touch:
 done:
 	rts
 }
+
+// enemy X fires a bullet of its polarity straight down. Keeps X.
+enemy_shoot: {
+	lda sprite_pol,x
+	sta es_pol
+	lda sprite_pos_y_lo,x
+	clc
+	adc #20
+	tay
+	lda sprite_pos_x_lo,x
+	clc
+	adc #10
+	jmp spawn_ebullet
+}
+sw_dx:	.byte 0
+swoop_path:     // frames, dx, dy, fire
+	.byte 20,  0, 2, 0
+	.byte 16,  1, 2, 1
+	.byte 24,  2, 1, 0
+	.byte 16,  1, 0, 1
+	.byte 10,  0, 1, 0
+	.byte 1, -1, 2, 1
+	.byte 0
 
 // power capsule (+1 power, +5 points) and heart (+1 life, max 5) fall
 // off the bottom; the power-down lands and stays a while
@@ -258,9 +309,6 @@ cb_item: {
 !:
 	lda #1
 	sta sprite_dir_y,x
-	lda sprite_model_id,x           // power-ups and hearts fall through,
-	cmp #MODEL_PDOWN                // only power-downs stay on the ground
-	beq land
 	lda sprite_pos_y_lo,x
 	cmp #250                        // under the bottom border: gone
 	bcc touch
@@ -283,11 +331,6 @@ land:
 	lda #ANIM_DIE
 	jmp model_set_anim
 touch:
-	lda sprite_pos_y_lo,x           // only while level with the ship:
-	cmp #205                        // once below it, it can't be taken
-	bcc done
-	cmp #PLAYER_Y+11
-	bcs done
 	ldy #7
 	lda #16
 	jsr touch_player
@@ -327,6 +370,22 @@ done:
 */
 touch_player: {
 	sty tp_left
+	pha
+	ldy playerid                    // vertical overlap first
+	lda sprite_pos_y_lo,x
+	sec
+	sbc sprite_pos_y_lo,y
+	bcs !+
+	eor #$ff
+	adc #1
+!:
+	cmp #14
+	bcc ok_y
+	pla
+	clc
+	rts
+ok_y:
+	pla
 	clc
 	adc sprite_pos_x_lo,x
 	ldy playerid
@@ -398,9 +457,16 @@ add_score: {
 	A bullet hit enemy X. Keeps X.
 */
 enemy_damage: {
+	lda dmg                         // other polarity: double damage
+	sta ed_dmg
+	lda sprite_pol,x
+	cmp pol
+	beq !+
+	asl ed_dmg
+!:
 	lda sprite_hp,x
 	sec
-	sbc dmg
+	sbc ed_dmg
 	beq kill
 	bcc kill
 	sta sprite_hp,x
@@ -409,6 +475,7 @@ enemy_damage: {
 	lda #SFX_CLINK
 	jmp sfx_play
 kill:
+	jsr chain_kill
 	ldy sprite_model_id,x
 	lda model_points,y
 	jsr add_score
@@ -446,6 +513,7 @@ done:
 
 }
 ed_save:	.byte 0
+ed_dmg:	.byte 0
 dmg:	.byte 1                         // damage of the bullet that hit
 
 
@@ -494,50 +562,86 @@ hit_savex:
 	.byte 0
 
 /*
-	PLAYER: runs left/right on its own, the button fires and turns around.
+	PLAYER (arcade prototype): the joystick moves in 8 directions, the gun
+	fires on its own, the button switches the polarity (light / dark).
+	Bullets of the ship's own polarity are absorbed, the others kill.
 */
+.var PLAY_MIN_Y = 120
+.var SHIP_SPEED = 2
 update_player: {
 	ldy playerid
-	lda sprite_dir_x,y
-	bne !+
-	lda #2
+	lda #0
 	sta sprite_dir_x,y
+	sta sprite_dir_y,y
+	lda joy                         // bits: 0 up 1 down 2 left 3 right 4 fire
+	lsr
+	bcc !+
+	pha
+	lda sprite_pos_y_lo,y
+	cmp #PLAY_MIN_Y+SHIP_SPEED
+	bcc no_up
+	lda #-SHIP_SPEED
+	sta sprite_dir_y,y
+no_up:
+	pla
 !:
+	lsr
+	bcc !+
+	pha
+	lda sprite_pos_y_lo,y
+	cmp #PLAYER_Y
+	bcs no_dn
+	lda #SHIP_SPEED
+	sta sprite_dir_y,y
+no_dn:
+	pla
+!:
+	lsr
+	bcc !+
+	pha
 	lda sprite_pos_x_lo,y
-	cmp #PLAY_MIN_X
+	cmp #PLAY_MIN_X+SHIP_SPEED
+	bcc no_l
+	lda #-SHIP_SPEED
+	sta sprite_dir_x,y
+no_l:
+	pla
+!:
+	lsr
+	bcc !+
+	lda sprite_pos_x_lo,y
+	cmp #PLAY_MIN_X+112
 	bcs !+
-	lda #PLAY_MIN_X
-	sta sprite_pos_x_lo,y
-	lda #2
+	lda #SHIP_SPEED
 	sta sprite_dir_x,y
-	jmp check_press
 !:
-	lda sprite_pos_x_lo,y
-	cmp #PLAY_MIN_X+112             // ship is 16 pixels wide
-	bcc check_press
-	lda #PLAY_MIN_X+112
-	sta sprite_pos_x_lo,y
-	lda #-2
-	sta sprite_dir_x,y
+	lda pol                         // colour of the polarity
+	jsr pol_colour
+	sta sprite_color,y
 
-check_press:                        // only a new press shoots and turns:
-	lda joy                         // holding the button does nothing
+	lda joy                         // button: new press switches polarity
 	and #$10
 	bne down
-	sta fire_down                   // released
-	rts
+	sta fire_down
+	jmp autofire
 down:
 	lda fire_down
-	bne none                        // still held
+	bne autofire
 	lda #1
 	sta fire_down
+	lda pol
+	eor #1
+	sta pol
+	lda #SFX_TAP
+	jsr sfx_play
+
+autofire:
 	ldx power
 	lda pressed_time
 	cmp fire_delay,x
-	bcc no_shot
+	bcc none
 	lda #0
 	sta pressed_time
-
 	ldx power                       // weapon table: kind and x offsets
 	lda weapon_kind,x
 	sta fb_kind
@@ -554,23 +658,89 @@ shot:
 	inx
 	dec ws_n
 	bne shot
-	lda #SFX_SHOOT
-	jsr sfx_play
-
-no_shot:
-	ldy playerid
-	lda sprite_dir_x,y              // turn around
-	bmi !+
-	lda #-2
-	sta sprite_dir_x,y
-	jmp none
-!:
-	lda #2
-	sta sprite_dir_x,y
 none:
 	rts
 }
 fire_down:	.byte 0
+
+/*
+	POLARITY: 0 light, 1 dark. pol = the ship's, sprite_pol = enemies',
+	eb_pol (chars.asm) = enemy bullets'.
+*/
+pol:	.byte 0
+sprite_pol:	.fill max_sprites, 0
+// A = polarity -> A = colour (X and Y kept)
+pol_colour: {
+	stx pc_x
+	tax
+	lda pol_cols,x
+	tax
+	lda tm,x
+	ldx pc_x
+	rts
+}
+pc_x:	.byte 0
+pol_cols:	.byte 1, 2                 // light: white, dark: red
+
+/*
+	CHAIN: three kills of the same polarity in a row give a bonus that
+	grows with every chain (10, 20, ... 90 points); a kill of the other
+	polarity starts again.
+*/
+chain_kill: {
+	lda sprite_pol,x
+	cmp chain_pol
+	beq same
+	sta chain_pol
+	lda #0
+	sta chain_n
+same:
+	inc chain_n
+	lda chain_n
+	cmp #3
+	bcc out
+	lda #0
+	sta chain_n
+	lda chain_lv
+	cmp #9
+	bcs !+
+	inc chain_lv
+!:
+	lda chain_lv                    // BCD bonus: chain_lv * 10
+	asl
+	asl
+	asl
+	asl
+	jsr add_score
+	lda #SFX_LIFE
+	jsr sfx_play
+	lda #<msg_chain
+	ldy #>msg_chain
+	jsr show_msg
+out:
+	rts
+}
+chain_pol:	.byte $ff
+chain_n:	.byte 0
+chain_lv:	.byte 0
+
+// a bullet of the ship's polarity was absorbed: every ABSORB_FOR_POWER
+// a weapon level
+.var ABSORB_FOR_POWER = 12
+absorb: {
+	lda #1
+	jsr add_score
+	inc absorbed
+	lda absorbed
+	cmp #ABSORB_FOR_POWER
+	bcc out
+	lda #0
+	sta absorbed
+	jmp power_up
+out:
+	rts
+}
+absorbed:	.byte 0
 
 /*
 	WEAPONS, one per power level (0..4):
@@ -756,6 +926,8 @@ normal:
 	ldy #3
 	lda ($04),y
 	sta sprite_pos_x_lo,x
+	and #1                          // bit 0 of x: polarity
+	sta sprite_pol,x
 	iny
 	lda ($04),y
 	sta sprite_pos_y_lo,x

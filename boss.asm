@@ -194,6 +194,8 @@ eye_spawn: {
 	sta sprite_pos_x_lo,x
 	lda #50+(BOSS_TOP+1)*8
 	sta sprite_pos_y_lo,x
+	lda boss_eye                    // left eye light, right eye dark
+	sta sprite_pol,x
 out:
 	rts
 }

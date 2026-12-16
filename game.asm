@@ -50,7 +50,9 @@ BasicUpstart2(main)
 .var MODEL_BAT=4
 .var MODEL_BEETLE=5
 .var MODEL_EYE=6
-.var MODEL_BOSS_TL=7                // 8, 9, 10: the other boss parts
+.var MODEL_BOSS_TL=7                // timeline marker of the character boss
+.var MODEL_SWOOP_L=8                // arcade: curved path from the left
+.var MODEL_SWOOP_R=9                // and its mirror from the right
 .var MODEL_PDOWN=11
 .var MODEL_HUD_L=12
 .var MODEL_HUD_R=13
@@ -215,9 +217,23 @@ on:
 	lda #$10
 !:
 	sta joy
+	lda autoc                       // arcade: sweep left and right
+	bne !+
+	inc autoc2
+!:
+	lda autoc2
+	and #1
+	tax
+	lda auto_dir,x
+	ora joy
+	sta joy
 	rts
 autoc:
 	.byte 0
+autoc2:
+	.byte 0
+auto_dir:
+	.byte 4, 8
 }
 	lda     #$FF
 	sta     $DC00
@@ -571,6 +587,13 @@ game_reset: {
 	sta pdown_ctr
 	lda #30
 	sta heart_ctr
+	lda #0                          // arcade: polarity, absorb, chain
+	sta pol
+	sta absorbed
+	sta chain_n
+	sta chain_lv
+	lda #$ff
+	sta chain_pol
 	jsr set_difficulty
 	jsr start_timeline
 	
