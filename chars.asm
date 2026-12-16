@@ -19,11 +19,15 @@
 .var CH_WALL_R   = $e9
 .var CH_WARN     = $ea               // boss laser: warning line
 .var CH_BEAM     = $eb               // boss laser: beam
-.var POOL_FIRST  = $b8               // $b8-$d7: characters made on the fly (enemy
-.var POOL_N      = 32                // bullets over the tiles, "software sprites")
+.var POOL_FIRST  = $b0               // $b0-$d7: characters made on the fly (bullets
+.var POOL_N      = 40                // over the tiles, "software sprites")
+.var TILE_MC     = $b800             // multicolour copies of the tile characters
+.var TILE_MC_BASE = TILE_MC - $40*8  // ($40 .. POOL_FIRST-1), made at the start
 .var zp_ss       = $22               // software sprites: source, destination (BASIC
                                     // temporaries: BASIC is off)
 .var zp_sd       = $24
+.var zp_sg       = $26               // glyph, mask of the bullet
+.var zp_sm       = $28
 .var CH_BULLET   = $f0               // $f0-$f7: small, 4 x offsets * 2 halves
 .var CH_BULLET_M = $ec               // $ec-$ef: medium, 2 x offsets * 2 halves
 .var CH_BULLET_L = $fc               // $fc-$fe: large (8 tall): whole, top part, bottom part
@@ -89,8 +93,57 @@ custom_chars_end:
 }
 eb_chars:
 	.for (var kind=0;kind<3;kind++) .for (var half=0;half<2;half++) .for (var k=0;k<8;k++) .byte ebGlyph(kind,half,k)
-eb_masks:
-	.for (var kind=0;kind<3;kind++) .for (var half=0;half<2;half++) .for (var k=0;k<8;k++) .byte mcMask(ebGlyph(kind,half,k))
+
+/*
+	Software sprite tables for the bullet codes $d8-$ff: the glyph in
+	multicolour and its mask. Enemy bullets are multicolour already; the
+	player's hires glyphs become 11 (colour RAM) where a pair has a pixel.
+*/
+.function mc11(b) {
+	.var m = 0
+	.for (var p=0;p<4;p++) .if (((b >> (p*2)) & 3) != 0) .eval m = m | (3 << (p*2))
+	.return m
+}
+.function bulletGlyph(c, k) {
+	.if (c >= CH_EB && c < CH_EB+6) .return ebGlyph(floor((c-CH_EB)/2), mod(c-CH_EB,2), k)
+	.var h = 0
+	.if (c >= CH_BULLET_M && c < CH_BULLET_M+4) {
+		.var med = List().add(%0110, %1111, %1111, %1111)
+		.var xo = floor((c-CH_BULLET_M)/2)
+		.var half = mod(c-CH_BULLET_M,2)
+		.eval h = (floor(k/4)==half) ? (med.get(mod(k,4)) << (4-xo*4)) : 0
+	}
+	.if (c >= CH_BULLET && c < CH_BULLET+8) {
+		.var xo = floor((c-CH_BULLET)/2)
+		.var half = mod(c-CH_BULLET,2)
+		.eval h = (floor(k/4)==half) ? (%11000000 >> (xo*2)) : 0
+	}
+	.if (c >= CH_BULLET_L && c < CH_BULLET_L+3) {
+		.var big = List().add(%00111100, %01111110, %01100110, %01111110,
+		                      %01111110, %01111110, %01111110, %00111100)
+		.if (c == CH_BULLET_L) .eval h = big.get(k)
+		.if (c == CH_BULLET_L+1) .eval h = (k>=4) ? big.get(k-4) : 0
+		.if (c == CH_BULLET_L+2) .eval h = (k<4) ? big.get(k+4) : 0
+	}
+	.return mc11(h & $ff)
+}
+// rows with the bullet: 0 = rows 0-3, 1 = rows 4-7, 2 = all
+.function bulletRows(c) {
+	.var top = false
+	.var bot = false
+	.for (var k=0;k<8;k++) .if (bulletGlyph(c,k) != 0) {
+		.if (k<4) .eval top = true
+		.if (k>=4) .eval bot = true
+	}
+	.return (top && bot) ? 2 : bot ? 1 : 0
+}
+.var SP_FIRST = $d8
+sp_glyph:
+	.for (var c=SP_FIRST;c<256;c++) .for (var k=0;k<8;k++) .byte bulletGlyph(c,k)
+sp_mask:
+	.for (var c=SP_FIRST;c<256;c++) .for (var k=0;k<8;k++) .byte mcMask(bulletGlyph(c,k))
+sp_rows:
+	.for (var c=SP_FIRST;c<256;c++) .byte bulletRows(c)
 // hires byte -> multicolour: a pair with a pixel on -> 10 ($d023)
 hires_mc:
 	.for (var b=0;b<256;b++) {
@@ -135,6 +188,7 @@ init_charset: {
 	dey
 	bpl !-
 	jsr tiles_init                  // the scrolling backgrounds
+	jsr tiles_mc
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
 	// multicolour characters: only cells with colour RAM 8-15 (the side
@@ -634,6 +688,7 @@ cell:                               // pp_part: 0 / NB (second cell)
 	beq erase
 	lda #0
 	sta pb_ud,x
+	sta pb_pc,x
 	lda (zp_scr),y
 	jsr drawable
 	bcc out                         // text or a bullet there: invisible
@@ -642,6 +697,26 @@ cell:                               // pp_part: 0 / NB (second cell)
 	sta pb_ucol,x
 	lda #1
 	sta pb_ud,x
+	lda pb_uc,x                     // on a tile: a software sprite
+	cmp #$40
+	bcc plain
+	cmp #POOL_FIRST
+	bcs plain
+	sta ss_src
+	jsr pool_get
+	beq plain
+	sta pb_pc,x
+	sta ss_dst
+	lda pp_ch
+	sta ss_glyph
+	jsr soft_sprite
+	lda pb_pc,x
+	sta (zp_scr),y
+	lda tm+7
+	ora #8                          // multicolour
+	sta (zp_col),y
+	rts
+plain:
 	lda pp_ch
 	sta (zp_scr),y
 	lda tm+7
@@ -653,9 +728,22 @@ erase:                              // what was under it back
 	beq out
 	lda #0
 	sta pb_ud,x
+	lda pb_pc,x
+	beq glyph
+	jsr pool_put
+	lda (zp_scr),y
+	cmp pb_pc,x
+	php
+	lda #0
+	sta pb_pc,x
+	plp
+	bne out
+	beq back
+glyph:
 	lda (zp_scr),y
 	cmp pp_ch
 	bne out
+back:
 	lda pb_uc,x
 	sta (zp_scr),y
 	lda pb_ucol,x
@@ -664,6 +752,7 @@ erase:                              // what was under it back
 }
 pp_part:	.byte 0
 pb_ud:	.fill NB*2,0                    // its cells (2 for a large one): drawn?
+pb_pc:	.fill NB*2,0                    // software sprite character (0: none)
 pb_uc:	.fill NB*2,0                    // what was under them
 pb_ucol:	.fill NB*2,0
 pp_x:	.byte 0
@@ -1001,11 +1090,15 @@ eb_cell: {
 	lda eb_uc,x
 	cmp #$40                        // space, star: no need
 	bcc plain
-	cmp #CH_STAR
+	cmp #POOL_FIRST
 	bcs plain
+	sta ss_src
 	jsr pool_get
 	beq plain
 	sta eb_pc,x
+	sta ss_dst
+	lda ec_ch
+	sta ss_glyph
 	jsr soft_sprite
 	lda eb_pc,x
 	jmp put
@@ -1021,66 +1114,127 @@ out:
 	rts
 }
 
-// pool character eb_pc,x = tile eb_uc,x (multicolour) + glyph ec_ch.
-// Keeps X, Y. ~250 cycles
+/*
+	SOFTWARE SPRITE: pool character ss_dst = tile ss_src (its multicolour
+	copy, TILE_MC) masked, with the bullet glyph ss_glyph ($d8-$ff) over it.
+	Unrolled; only the rows with the bullet are masked: ~230 cycles.
+	Keeps X, Y.
+*/
 soft_sprite: {
 	stx ss_x
 	sty ss_y
-	lda eb_uc,x                     // source: the tile's character
-	jsr char_addr
+	lda ss_src                      // source
+	jsr mul8
 	sta zp_ss
-	stx zp_ss+1
-	ldx ss_x
-	lda eb_pc,x                     // destination: the pool character
-	jsr char_addr
+	txa
+	clc
+	adc #>TILE_MC_BASE
+	sta zp_ss+1
+	lda ss_dst                      // destination
+	jsr mul8
 	sta zp_sd
-	stx zp_sd+1
-	lda ec_ch                       // glyph and mask: (ec_ch - CH_EB) * 8
+	txa
+	clc
+	adc #>CHARSET
+	sta zp_sd+1
+	lda ss_glyph                    // glyph and mask
 	sec
-	sbc #CH_EB
-	asl
-	asl
-	asl
-	sta ss_g
-	ldy #0
+	sbc #SP_FIRST
+	jsr mul8
+	clc
+	adc #<sp_glyph
+	sta zp_sg
+	txa
+	adc #>sp_glyph
+	sta zp_sg+1
+	lda zp_sg
+	clc
+	adc #<(sp_mask-sp_glyph)
+	sta zp_sm
+	lda zp_sg+1
+	adc #>(sp_mask-sp_glyph)
+	sta zp_sm+1
+	ldx ss_glyph
+	lda sp_rows-SP_FIRST,x
+	bne !+
+	jmp top
 !:
-	lda (zp_ss),y
-	tax
-	lda hires_mc,x
-	ldx ss_g
-	and eb_masks,x
-	ora eb_chars,x
-	sta (zp_sd),y
-	inc ss_g
-	iny
-	cpy #8
-	bne !-
+	cmp #1
+	bne !+
+	jmp bottom
+!:
+	ssRows(0,7)
+	jmp done
+top:
+	ssRows(0,3)
+	jmp done
+bottom:
+	ssRows(4,7)
+done:
 	ldx ss_x
 	ldy ss_y
 	rts
 }
-// A = character code -> A/X = lo/hi of its 8 bytes in the charset
-char_addr: {
-	ldx #0
-	stx ca_hi
-	asl
-	rol ca_hi
-	asl
-	rol ca_hi
-	asl
-	rol ca_hi
+.macro ssRows(lo, hi) {
+	.for (var k=0;k<8;k++) {
+		ldy #k
+		lda (zp_ss),y
+		.if (k>=lo && k<=hi) {
+			and (zp_sm),y
+			ora (zp_sg),y
+		}
+		sta (zp_sd),y
+	}
+}
+// A = code -> A = (code*8) & $ff, X = code*8 >> 8
+mul8: {
 	pha
-	lda ca_hi
-	clc
-	adc #>CHARSET
+	lsr
+	lsr
+	lsr
+	lsr
+	lsr
 	tax
 	pla
+	asl
+	asl
+	asl
 	rts
 }
-ca_hi:	.byte 0
 ss_x:	.byte 0
 ss_y:	.byte 0
-ss_g:	.byte 0
+ss_src:	.byte 0
+ss_dst:	.byte 0
+ss_glyph:	.byte 0
+
+// multicolour copies of the tile characters: a pair with a pixel on ->
+// 10 ($d023, the tiles' colour)
+tiles_mc: {
+	lda #<(CHARSET+$40*8)
+	sta zp_ss
+	lda #>(CHARSET+$40*8)
+	sta zp_ss+1
+	lda #<TILE_MC
+	sta zp_sd
+	lda #>TILE_MC
+	sta zp_sd+1
+	ldx #4                          // 4 pages: 128 characters (some not tiles)
+	ldy #0
+!:
+	lda (zp_ss),y
+	sty ss_y
+	tay
+	lda hires_mc,y
+	ldy ss_y
+	sta (zp_sd),y
+	iny
+	bne !-
+	inc zp_ss+1
+	inc zp_sd+1
+	dex
+	bne !-
+	rts
+}
 
 // the pool of characters for the software sprites: a stack of free codes
 pool_init: {
