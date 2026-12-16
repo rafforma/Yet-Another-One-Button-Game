@@ -2,6 +2,7 @@
 #        make run        -> build and start in VICE
 #        make boss       -> test build: the boss appears at once, start in VICE
 #                           (also "make run boss")
+#        make cover      -> media/cover.png (itch.io cover, needs VICE's chargen ROM)
 #        make release    -> exomizer-packed build/yaobg.prg (needs exomizer in PATH)
 # Override the assembler path with: make KICKASS=/path/to/KickAss.jar
 
@@ -40,10 +41,13 @@ boss: $(DEPS)
 	$(JAVA) -jar $(KICKASS) $(SRC) :bossnow=1 -odir $(OUT)/boss -o $(OUT)/boss/game.prg
 	$(VICE) -autostartprgmode 1 -autostart $(OUT)/boss/game.prg
 
+cover: tools/make_cover.py tools/make_panels.py tools/boss_art.py tools/make_sprites.py
+	python3 tools/make_cover.py
+
 release: $(OUT)/game.prg
 	$(EXO) sfx basic -o $(OUT)/yaobg.prg $<
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all run boss release clean
+.PHONY: all run boss cover release clean
