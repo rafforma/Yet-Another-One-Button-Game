@@ -283,9 +283,11 @@ land:
 	lda #ANIM_DIE
 	jmp model_set_anim
 touch:
-	lda sprite_pos_y_lo,x
-	cmp #205
+	lda sprite_pos_y_lo,x           // only while level with the ship:
+	cmp #205                        // once below it, it can't be taken
 	bcc done
+	cmp #PLAYER_Y+11
+	bcs done
 	ldy #7
 	lda #16
 	jsr touch_player
