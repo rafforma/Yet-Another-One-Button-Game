@@ -984,5 +984,5 @@ msg_pdown:
 	scrText(MSG_ROW,15,2,"POWER DOWN")
 	.word $ffff
 msg_life:
-	scrText(MSG_ROW,14,10,"EXTRA LIFE!")
+	scrText(MSG_ROW,14,1,"EXTRA LIFE!")
 	.word $ffff

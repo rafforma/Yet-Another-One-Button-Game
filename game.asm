@@ -700,6 +700,8 @@ pcol:
 }
 
 .macro scrText(row,col,color,txt) {
+	// colour RAM 8-15 means multicolour (side panels): texts must stay hires
+	.errorif color > 7, "scrText: hires text needs colour 0-7"
 	.word row*40+col
 	.byte color
 	.text txt
