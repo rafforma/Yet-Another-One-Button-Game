@@ -39,12 +39,17 @@ BasicUpstart2(main)
 .var TYPE_BULLET=$1
 .var TYPE_ENEMY=$2
 .var TYPE_PLAYER=$3
-.var TYPE_COIN=$4
+.var TYPE_COIN=$4                   // pickups
 
-.var MODEL_PLAYER=$0
-.var MODEL_ENEMY=$1
-.var MODEL_BULLET=$02
-.var MODEL_COIN=$03
+// bullets are characters (chars.asm), not models
+.var MODEL_PLAYER=0
+.var MODEL_SKULL=1
+.var MODEL_POWER=2
+.var MODEL_HEART=3
+.var MODEL_BAT=4
+.var MODEL_BEETLE=5
+.var MODEL_EYE=6
+.var MODEL_BOSS_TL=7                // 8, 9, 10: the other boss parts
 
 .var ANIM_SPAWN=$00
 .var ANIM_DIE=$01
@@ -160,181 +165,9 @@ v1:
 	
 sprupdateflag:
 	.byte 0
-.var freq=50;
-.var timeline=100;
-game_spanw_pt:
-	.var level_len = cmdLineVars.containsKey("shortlevel") ? 6 : 250   // test builds only
-	.for(var i=0;i<level_len;i++) {
-		
-			spawnAt(timeline,MODEL_ENEMY,(50+11*8)+random()*(11*8),21)
-
-		.if (i==50) .eval freq=40
-		.if (i==150) .eval freq=30
-		.if (i==200) .eval freq=20		
-		.eval timeline+=freq;
-			
-	}
-	
-
-	levelEnd()
-	
-game_sprite_state_table_lo:
-	.byte <game_sprite_anim_spawn,<game_sprite_anim_die,<game_sprite_anim_walk,<game_sprite_anim_attack,<game_sprite_anim_pain
-
-game_sprite_state_table_hi:
-	.byte >game_sprite_anim_spawn,>game_sprite_anim_die,>game_sprite_anim_walk,>game_sprite_anim_attack,>game_sprite_anim_pain
-	
-game_sprite_anim_spawn:
-	modelDef(TYPE_PLAYER,1,1,spawn_player,25,default_callback)
-	modelDef(TYPE_ENEMY,4,8,spawn_enemy,1,default_callback)
-	modelDef(TYPE_BULLET,2,2,spawn_bullet,1,default_callback)
-	modelDef(TYPE_COIN,3,3,spawn_coin,1,default_callback)
-	
-game_sprite_anim_die:
-	modelDef(TYPE_PLAYER,1,1,spawn_player,1,default_callback)
-	modelDef(TYPE_ENEMY,4,8,spawn_enemy,1,default_callback)
-	modelDef(TYPE_BULLET,2,2,spawn_bullet,1,default_callback)
-	modelDef(TYPE_COIN,3,3,spawn_coin,1,default_callback)
-	
-game_sprite_anim_walk:
-	modelDef(TYPE_PLAYER,1,1,walk_player,1,default_callback)
-	modelDef(TYPE_ENEMY,0,0,spawn_enemy,1,default_callback)
-	modelDef(TYPE_BULLET,2,2,spawn_bullet,1,default_callback)
-	modelDef(TYPE_COIN,3,3,spawn_coin,1,default_callback)
-	
-game_sprite_anim_attack:
-	modelDef(TYPE_PLAYER,1,1,spawn_player,1,default_callback)
-	modelDef(TYPE_ENEMY,0,0,spawn_enemy,1,default_callback)
-	modelDef(TYPE_BULLET,2,2,spawn_bullet,1,default_callback)
-	modelDef(TYPE_COIN,3,3,spawn_coin,1,default_callback)
-		
-game_sprite_anim_pain:
-	modelDef(TYPE_PLAYER,1,1,spawn_player,1,default_callback)   
-	modelDef(TYPE_ENEMY,0,0,spawn_enemy,1,default_callback)
-	modelDef(TYPE_BULLET,2,2,spawn_bullet,1,default_callback)
-	modelDef(TYPE_COIN,3,3,spawn_coin,1,default_callback)
-	
-game_idx_lo:
-	.byte <game_spanw_pt
-game_idx_hi:
-	.byte >game_spanw_pt
-	
-game_time_hi:
-	.byte 0
-game_time_lo:
-	.byte 0
-.macro levelEnd() {
-	.word $ffff
-}
-.macro spawnAt(tm,spwid,posx,posy) {
-    .byte <(tm)
-	.byte >(tm)
-	.byte spwid
-	.byte posx
-	.byte posy
-}	
-
-.macro modelDef(model_type,first_frame,last_frame,callback,fps,frame_callback) {
-	.byte model_type
-	.byte first_frame
-	.byte last_frame
-	.byte fps
-	.byte <callback
-	.byte >callback	
-	.byte <frame_callback
-	.byte >frame_callback
-}
-
-game_put_enemy:{
-cont:			
-	lda game_idx_lo
-	sta $04
-	lda game_idx_hi
-	sta $05
-	
-	ldy #1
-	lda ($04),y
-	cmp #$ff
-	bne !+
-	ldy #0
-	cmp ($04),y		
-	bne !+
-	
-	lda game_mode
-	beq loop_timeline
-	lda #1
-	sta stage_done
-	rts
-loop_timeline:
-	lda #0
-	sta game_time_hi
-	sta game_time_lo	
-	
-	lda #<game_spanw_pt
-	sta game_idx_lo
-	lda #>game_spanw_pt
-	sta game_idx_hi
-
-!:	
-	ldy #1
-	lda game_time_hi
-	cmp ($04),y 
-	
-	bcc leave
-	beq compare_lo_byte
-	bcs go_with_the_spawn
-compare_lo_byte:
-	ldy #0
-	lda game_time_lo 
-	cmp ($04),y	
-	bcc leave
-	
-go_with_the_spawn:
-	sed
-	clc
-	lda  nspawn+1
-	adc #1
-	sta  nspawn+1	
-	lda nspawn
-	adc #$0
-	sta nspawn
-	cld
-	
-	ldy #2
-	lda ($04),y
-	jsr model_alloc
-	cmp #$ff
-	beq leave
-	tax
-		
-	ldy #3
-	lda ($04),y
-	sta sprite_pos_x_lo,x
-
-	iny
-	lda ($04),y
-	sta sprite_pos_y_lo,x
-	
-	lda #40
-	sta sprite_timeout,x
-	
-	lda game_idx_lo
-	clc
-	adc #5
-	sta game_idx_lo
-	
-	lda game_idx_hi
-	adc #0
-	sta game_idx_hi
-	jmp cont
-leave:
-
-	inc game_time_lo
-    bne l1
-    inc game_time_hi
-l1:
-	rts
-}
+#import "models.asm"
+#import "levels.asm"
+#import "chars.asm"
 
 vblank: {
 
@@ -354,6 +187,7 @@ L2:
 // simulates the button (held 40 of every 64 frames).
 .var AUTOPLAY = cmdLineVars.containsKey("autoplay")
 .var START_MODE = cmdLineVars.containsKey("levels") ? 1 : 0
+.var START_POWER = cmdLineVars.containsKey("startpower") ? cmdLineVars.get("startpower").asNumber() : 0
 getjoy: {
 .if (AUTOPLAY) {
 	inc autoc
@@ -503,7 +337,7 @@ irq1_d015value:
 	lda sprite_w_image_id,x
 	sta $87F8+hwid
 	sta $b3F8+hwid
-	lda #10
+	lda sprite_w_color,x
 	sta $d027+hwid
 }
 /*.macro putsprite(_x,_y) {
@@ -516,9 +350,10 @@ irq1_d015value:
 	
 }*/
 main: {
-	lda #0
+	lda #BG
 	sta 53280
 	sta 53281
+	jsr init_charset
 	
 	lda $dd02
 	ora #3
@@ -533,14 +368,10 @@ main: {
 	
 	ldy #0
 copysprite:
-	lda sprites,y
-	sta bank,y
-	lda sprites+$100,y
-	sta bank+$100,y
-	lda sprites+$200,y
-	sta bank+$200,y
-	lda sprites+$300,y
-	sta bank+$300,y
+	.for (var pg=0;pg<8;pg++) {
+		lda sprites+pg*$100,y
+		sta bank+$800+pg*$100,y
+	}
 	iny 	
 	bne copysprite
 	
@@ -581,7 +412,7 @@ play:
 	sta $d020
 	jmp flashdone
 noflash:
-	lda #0
+	lda #BG
 	sta $d020
 flashdone:
 	
@@ -594,8 +425,11 @@ flashdone:
 	jsr getjoy	
 	jsr update_player
 	
-	jsr sprite_collision
-	jsr sprite_erase_collision_map
+	jsr stars_update
+	jsr bullets_update
+	jsr ebullets_update
+	jsr msg_update
+	jsr draw_power
 	
 .if (flagpause) {
 	lda pause
@@ -613,8 +447,11 @@ flashdone:
 title_screen: {
 	lda #0
 	sta $d015
+	lda #BG
 	sta $d020
 	jsr clearscreen
+	jsr stars_init
+	jsr draw_walls
 	print(title_txt)
 	showHi(0,bank+$0400+22*40+23)
 	showHi(1,bank+$0400+23*40+23)
@@ -624,6 +461,7 @@ title_screen: {
 	sta hold
 loop:
 	jsr vblank
+	jsr stars_update
 	jsr draw_mode
 	jsr getjoy
 	lda joy
@@ -656,7 +494,7 @@ draw_mode: {
 	sta bank+$0400+13*40+15
 	lda #1
 	sta c_end
-	lda #11
+	lda #14
 	sta c_lev
 	jmp colors
 m1:
@@ -664,7 +502,7 @@ m1:
 	sta bank+$0400+11*40+15
 	lda #$3e
 	sta bank+$0400+13*40+15
-	lda #11
+	lda #14
 	sta c_end
 	lda #1
 	sta c_lev
@@ -709,12 +547,16 @@ put:
 game_reset: {
 	lda #0
 	sta $d015
+	sta msg_timer
+	lda #START_POWER
+	sta power
+	lda #BG
 	sta $d020
 	jsr clearscreen
+	jsr bullets_reset
+	jsr stars_init
 	
 	lda #0
-	sta game_time_hi
-	sta game_time_lo	
 	sta sprite_count
 	sta bucketIdx
 	sta score
@@ -729,11 +571,16 @@ game_reset: {
 	sta lives
 	lda #1
 	sta stage
-	
-	lda #<game_spanw_pt
-	sta game_idx_lo
-	lda #>game_spanw_pt
-	sta game_idx_hi
+	lda #0
+	sta level_idx
+	sta loop_count
+	sta boss_count
+	lda #7
+	sta coin_ctr
+	lda #30
+	sta heart_ctr
+	jsr set_speed
+	jsr start_timeline
 	
 	ldy #0	
 	ldx #1
@@ -753,7 +600,7 @@ game_reset: {
 	tay
 	lda #20*8
 	sta sprite_pos_x_lo,y
-	lda #28*8
+	lda #PLAYER_Y
 	sta sprite_pos_y_lo,y
 	
 	lda #<level_1
@@ -761,6 +608,7 @@ game_reset: {
 	lda #>level_1
 	sta $03
 	jsr draw_room
+	jsr draw_walls
 	jsr draw_hud
 	
 	lda game_mode
@@ -800,14 +648,16 @@ next_stage: {
 	cld
 	printbcd2(bank+$0400+11*40+31,stage)
 	
+	inc level_idx                   // after the last level: start over, faster
+	lda level_idx
+	cmp #NUM_LEVELS
+	bcc !+
 	lda #0
-	sta game_time_hi
-	sta game_time_lo
-	sta stage_done
-	lda #<game_spanw_pt
-	sta game_idx_lo
-	lda #>game_spanw_pt
-	sta game_idx_hi
+	sta level_idx
+	inc loop_count
+	jsr set_speed
+!:
+	jsr start_timeline
 	jmp stage_banner
 }
 
@@ -1015,7 +865,7 @@ game_over_screen: {
 	sta 53280	
 	ldx #4
 	jsr wait_frames
-	lda #0
+	lda #BG
 	sta 53280	
 	ldx #4
 	jsr wait_frames
@@ -1024,16 +874,19 @@ game_over_screen: {
 
 	lda #0
 	sta $d015                       // hide sprites behind the game over text
+	lda #BG
 	sta $d020
 	lda lives                       // refresh HUD: show the final 0 lives
 	ora #$30
 	sta bank+$0400+7*40+31
 
+	jsr bullets_reset
 	lda #<	gameover_r
 	sta $02
 	lda #>	gameover_r
 	sta $03
 	jsr draw_room
+	jsr draw_walls
 	
 	printhex(bank+$0400+11*40+18,score);
 	
@@ -1172,6 +1025,8 @@ hw_draw_sprite:{
 	sta sprite_w_pos_y_lo+i			
 	lda sprite_image_id+i
 	sta sprite_w_image_id+i
+	lda sprite_out_color+i
+	sta sprite_w_color+i
 }
 	lda #0
 	sta $d001
@@ -1182,7 +1037,7 @@ hw_draw_sprite:{
 	sta $d00b
 	sta $d00d
 	sta $d00f
-	lda #$ff
+	lda #0                          // hires sprites
 	sta $d01c
 	
 	lda #7
@@ -1443,202 +1298,6 @@ leave:
 pause:
 	.byte 0
 	
-update_player: {
-	ldy playerid
-	lda sprite_dir_x,y
-	bne !+
-	lda #2
-	sta sprite_dir_x,y
-!:	
-	lda sprite_pos_x_lo,y
-	cmp #120
-	bcs !+
-	lda #120
-	sta sprite_pos_x_lo,y
-	lda #2
-	sta sprite_dir_x,y
-	jmp check_press
-!:
-	lda sprite_pos_x_lo,y
-	cmp #240
-	bcc  check_press
-	lda #240
-	sta sprite_pos_x_lo,y
-	lda #-2
-	sta sprite_dir_x,y
-	
-check_press:
-	lda joy            
-	and #$10
-	beq none
-	lda pressed_time
-	cmp #10
-	bcc none
-	lda #0
-	sta pressed_time
-
-	lda #MODEL_BULLET
-	jsr model_alloc	
-	cmp #$ff
-	beq none
-	tax
-	ldy playerid
-	
-	lda sprite_pos_x_lo,y
-	clc
-	adc #4
-	sta sprite_pos_x_lo,x
-	
-	lda sprite_pos_y_lo,y
-	sec
-	sbc #4
-	sta sprite_pos_y_lo,x
-	
-	lda #-4
-	sta sprite_dir_y,x
-	
-	lda #0
-	sta sprite_dir_x,x
-
-	/// cambia la direzione
-	lda sprite_dir_x,y
-	bmi !+
-	lda #-2
-	sta sprite_dir_x,y
-	jmp none
-!:
-	lda #2
-	sta sprite_dir_x,y
-	
-none:		
-	rts
-}
-
-default_callback: {
-	rts
-}
-
-spawn_player:{
-	lda #0
-	sta sprite_dir_x,x
-	sta sprite_dir_y,x	
-leave:
-	rts
-}
-
-walk_player:{
-	
-	rts
-}
-spawn_coin:{
-	lda sprite_cur_frame,x
-	cmp sprite_first_frame,x
-	bne leave
-
-	lda #0
-	sta sprite_dir_x,x
-	lda #2
-	sta sprite_dir_y,x
-	
-leave:
-	rts
-}
-spawn_enemy:{
-	lda sprite_cur_frame,x
-	cmp sprite_first_frame,x
-	bne leave
-
-	lda #0
-	sta sprite_dir_x,x
-	lda #2
-	sta sprite_dir_y,x
-	
-	lda sprite_pos_y_lo,x
-	cmp #215
-	bcc leave
-	lda #215
-	sta sprite_pos_y_lo,x
-	lda sprite_timeout,x
-	bne !+
-
-	
-	lda #ANIM_DIE
-	jsr model_set_anim
-
-!:
-	dec sprite_timeout,x
-leave:
-	lda sprite_anim_id,x            // exploding enemies are harmless
-	cmp #ANIM_DIE
-	beq !+
-	lda sprite_pos_y_lo,x
-	cmp #200
-	bcc !+
-	
-	ldy playerid
-	lda sprite_pos_x_lo,x
-	clc
-	adc #24
-	cmp sprite_pos_x_lo,y
-	bcc !+
-
-	lda sprite_pos_x_lo,y
-	clc
-	adc #12
-	cmp sprite_pos_x_lo,x
-	bcc !+
-	
-	jsr player_hit
-!:
-	rts
-}
-
-// Player touched an enemy: lose a life, blow up every enemy on screen.
-player_hit: {
-	stx hit_savex
-	lda #10
-	sta hit_flash
-	dec lives
-	bne !+
-	lda #1
-	sta gameover
-!:
-	ldx #0
-next:
-	lda sprite_state,x
-	beq skip
-	lda sprite_type,x
-	cmp #TYPE_ENEMY
-	bne skip
-	lda sprite_anim_id,x
-	cmp #ANIM_DIE
-	beq skip
-	lda #ANIM_DIE
-	jsr model_set_anim
-skip:
-	inx
-	cpx #max_sprites
-	bne next
-	ldx hit_savex
-	rts
-}
-hit_savex:
-	.byte 0
-
-spawn_bullet:{
-	lda sprite_cur_frame,x
-	cmp sprite_first_frame,x
-	bne leave
-
-	lda #0
-	sta sprite_dir_x,x
-	lda #-4
-	sta sprite_dir_y,x
-	
-leave:
-	rts
-}
-
 model_set_anim: {
 	
 	sty savey
@@ -1683,6 +1342,9 @@ model_set_anim: {
 	sta sprite_frame_callback_hi,x
 	iny
 	
+	lda ($06),y
+	sta sprite_color,x
+	
 	/*lda ($06),y	
 	sta sprite_frame_callback_lo,x
 	iny
@@ -1699,6 +1361,8 @@ model_set_anim: {
 }
 
 modelid:
+.byte 0
+savey2:
 .byte 0
 model_alloc: {
 
@@ -1727,6 +1391,19 @@ model_alloc: {
 	
 	lda modelid	
 	sta sprite_model_id,x
+	sty savey2
+	tay
+	lda model_hp,y
+	sta sprite_hp,x
+	lda #0
+	sta sprite_dir_x,x
+	sta sprite_dir_y,x
+	sta sprite_var,x
+	sta sprite_var2,x
+	sta sprite_flash,x
+	lda #40
+	sta sprite_timeout,x
+	ldy savey2
 	lda #ANIM_SPAWN
 	jsr model_set_anim
 
@@ -1982,6 +1659,16 @@ add_sprite_to_bucket:
 	inc bucketIdx
 	
 	
+	lda sprite_flash,x              // colour, white while flashing
+	beq !+
+	dec sprite_flash,x
+	lda #1
+	jmp setcol
+!:
+	lda sprite_color,x
+setcol:
+	sta sprite_out_color,x
+
 	//// update anim
 	
 
@@ -2193,8 +1880,8 @@ found:
 	cmp #4
 	beq select_next
 	lda sprite_anim_id,x
-	cmp #ANIM_DIE
-	beq select_next
+	cmp #ANIM_WALK                  // not while spawning or exploding
+	bne select_next
 			
 	ldy #0
 !:
@@ -2285,45 +1972,9 @@ select_next:
 	jmp next	
 	
 hitit:
-	sed
-	clc
-	lda  score+1
-	adc #1
-	sta  score+1	
-	lda score
-	adc #$0
-	sta score
-	cld
-
-	lda #4	
+	lda #4                          // remove the bullet
 	sta sprite_state,y
-	
-	lda #ANIM_DIE
-	jsr model_set_anim
-	
-	/*lda #4	
-	sta sprite_first_frame,x
-	sta sprite_cur_frame,x
-	
-	lda #8
-	sta sprite_last_frame,x
-	*/
-
-	
-	/*lda #TYPE_PLAYER
-	sta sprite_type,x
-	lda #3
-	sta sprite_dir_y,x
-	
-	//lda #1
-	//sta sprite_dir_x,x
-	
-	lda sprite_pos_y_lo,x
-	sec
-	sbc #8
-	sta sprite_pos_y_lo,x
-	*/
-	//sta sprite_state,x
+	jsr enemy_damage
 	inx
 	jmp next
 fine:
@@ -2479,6 +2130,10 @@ draw_hud: {
 	sta bank+$0400+2*40+31,x
 	lda hud_lives_txt,x
 	sta bank+$0400+6*40+31,x
+	lda hud_power_txt,x
+	sta bank+$0400+13*40+31,x
+	lda #15
+	sta $d800+13*40+31,x
 	lda #15
 	sta $d800+2*40+31,x
 	sta $d800+6*40+31,x
@@ -2500,16 +2155,19 @@ hud_score_txt:
 	.text "SCORE"
 hud_lives_txt:
 	.text "LIVES"
+hud_power_txt:
+	.text "POWER"
 
 title_txt:
-	scrText(4,14,7,"YET ANOTHER")
-	scrText(6,12,3,"ONE BUTTON GAME")
+	scrText(3,14,7,"YET ANOTHER")
+	scrText(5,15,1,"ONE BUTTON")
+	scrText(6,18,1,"GAME")
 	scrText(11,17,1,"ENDLESS")
 	scrText(13,17,1,"LEVELS")
-	scrText(19,12,15,"TAP:  CHANGE MODE")
-	scrText(20,12,15,"HOLD: START")
-	scrText(22,11,12,"HI ENDLESS  0000")
-	scrText(23,11,12,"HI LEVELS   0000")
+	scrText(18,15,15,"TAP: MODE")
+	scrText(19,14,15,"HOLD: START")
+	scrText(22,12,15,"HI ENDLESS 0000")
+	scrText(23,12,15,"HI LEVELS  0000")
 	.word $ffff
 hud_endless_txt:
 	scrText(10,31,15,"MODE")
@@ -2777,6 +2435,20 @@ sprite_frame_callback_hi:
 	.fill max_sprites+1,0	
 sprite_timeout:
 	.fill max_sprites+1,0
+sprite_color:
+	.fill max_sprites+1,0
+sprite_out_color:
+	.fill max_sprites+1,0
+sprite_w_color:
+	.fill max_sprites+1,0
+sprite_hp:
+	.fill max_sprites+1,0
+sprite_flash:
+	.fill max_sprites+1,0
+sprite_var:
+	.fill max_sprites+1,0
+sprite_var2:
+	.fill max_sprites+1,0
 	
 playerid:
 	.byte 0
@@ -2818,10 +2490,7 @@ nspawn:
 charset:
 	//.import binary "tileset.bin"
 sprites:
-	.import binary "sprites_final.bin"	
-	.import binary "sprites_explo.bin"	
-	// res_evil.bin is missing from the repo: restore it here when found
-	//.import binary "res_evil.bin"
+	.import binary "sprites_hires.bin"	// built by tools/make_sprites.py
 *=* "DATA" virtual
 
 bullet_num:

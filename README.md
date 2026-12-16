@@ -8,8 +8,20 @@ shoot the falling skulls and don't run into the ones that have landed.
 One button: joystick fire (port 2 or 1) or SPACE.
 On the title screen **tap** to switch mode (Endless / Levels), **hold** to start.
 
-- **Endless**: the waves never stop, play for the high score.
-- **Levels**: clear the wave to move to the next stage.
+- **Endless**: the waves never stop, play for the high score. Each round is faster.
+- **Levels**: 6 hand-made stages, a boss every 3rd; then they loop, faster.
+
+Enemies: skulls, zig-zag bats, armoured beetles (3 hits), eyes that shoot back, a 4-sprite boss.
+Shot enemies drop **power capsules** (faster fire, double shot from power 3; losing a life halves it)
+and sometimes a **heart** (extra life).
+
+## Project layout
+- `game.asm` – main loop, sprite multiplexer, title / game over screens
+- `models.asm` – objects (player, enemies, pickups, boss) and their behaviour
+- `levels.asm` – level scripting macros and the 6 levels + endless timeline
+- `chars.asm` – custom charset: character bullets, stars, walls, power bar, messages
+- `tools/make_sprites.py` – the hires sprites as editable ASCII art → `sprites_hires.bin`
+  (`make sprites_hires.bin`, preview in `build/sprites_preview.png`)
 
 ## Build
 Requires Java, [KickAssembler](http://theweb.dk/KickAssembler/) and (optionally) VICE / exomizer.
@@ -22,6 +34,6 @@ make KICKASS=/path/KickAss.jar   # if KickAss.jar lives elsewhere
 ```
 
 Test builds with a simulated button (for unattended runs in VICE):
-`java -jar KickAss.jar game.asm :autoplay=1 [:levels=1] [:shortlevel=1]`
+`java -jar KickAss.jar game.asm :autoplay=1 [:levels=1] [:shortlevel=1] [:startpower=N]`
 
 `old/` holds earlier experimental versions of the source, kept for reference.

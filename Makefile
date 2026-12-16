@@ -9,14 +9,17 @@ VICE    ?= x64sc
 EXO     ?= exomizer
 
 SRC  = game.asm
-BINS = $(wildcard *.bin)
+DEPS = $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin
 OUT  = build
 
 all: $(OUT)/game.prg
 
-$(OUT)/game.prg: $(SRC) $(BINS)
+$(OUT)/game.prg: $(DEPS)
 	@mkdir -p $(OUT)
 	$(JAVA) -jar $(KICKASS) $(SRC) -odir $(OUT) -symbolfile -showmem
+
+sprites_hires.bin: tools/make_sprites.py
+	python3 tools/make_sprites.py --preview
 
 run: $(OUT)/game.prg
 	$(VICE) -autostartprgmode 1 -autostart $<

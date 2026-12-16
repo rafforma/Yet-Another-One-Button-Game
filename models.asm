@@ -1,0 +1,851 @@
+/*
+	MODELS: every object in the game (player, bullets, enemies, pickups, boss)
+	is a "model". Each model has one modelDef per animation (spawn/die/walk)
+	and a callback that runs every frame with X = sprite id.
+*/
+
+// sprite frames: hires data copied to bank+$800 -> pointer 32 onwards.
+// Order must match tools/make_sprites.py
+.var SPR_BASE   = 32
+.var F_SHIP0    = SPR_BASE+0
+.var F_SHIP1    = SPR_BASE+1
+.var F_CAP0     = SPR_BASE+2
+.var F_CAP3     = SPR_BASE+5
+.var F_HEART    = SPR_BASE+6
+.var F_SKULL0   = SPR_BASE+7
+.var F_SKULL1   = SPR_BASE+8
+.var F_BAT0     = SPR_BASE+9
+.var F_BAT1     = SPR_BASE+10
+.var F_BEETLE0  = SPR_BASE+11
+.var F_BEETLE1  = SPR_BASE+12
+.var F_EYE0     = SPR_BASE+13
+.var F_EYE1     = SPR_BASE+14
+.var F_EXPL0    = SPR_BASE+15
+.var F_EXPL4    = SPR_BASE+19
+.var F_SPARK0   = SPR_BASE+20
+.var F_SPARK2   = SPR_BASE+22
+.var F_BOSS_TL  = SPR_BASE+23
+
+// colours: everything yellow line-art on blue
+.var C_SPR      = 7
+.var C_SPARK    = 1
+.var C_HEART    = 10
+
+.var GROUND     = 213            // y where enemies and pickups land
+.var PLAYER_Y   = 222
+.var PLAY_MIN_X = 120            // inside of the walls
+.var PLAY_MAX_X = 224            // for 24 pixel wide objects
+
+/*
+	model definitions: modelDef(type, first frame, last frame (exclusive),
+	frame delay, callback, colour). first == last -> single static frame.
+*/
+.macro modelDef(model_type,first_frame,last_frame,fps,callback,color) {
+	.byte model_type
+	.byte first_frame
+	.byte last_frame
+	.byte fps
+	.byte <callback
+	.byte >callback
+	.byte color
+	.byte 0
+}
+
+game_sprite_state_table_lo:
+	.byte <game_sprite_anim_spawn,<game_sprite_anim_die,<game_sprite_anim_walk
+game_sprite_state_table_hi:
+	.byte >game_sprite_anim_spawn,>game_sprite_anim_die,>game_sprite_anim_walk
+
+game_sprite_anim_spawn:
+	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)    // PLAYER
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // SKULL
+	modelDef(TYPE_COIN,   F_CAP0,    F_CAP0,      1, cb_item,  C_SPR)    // POWER
+	modelDef(TYPE_COIN,   F_HEART,   F_HEART,     1, cb_item,  C_HEART)  // HEART
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // BAT
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // BEETLE
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  4, cb_enemy, C_SPARK)  // EYE
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_boss,  C_SPARK)  // BOSS TL
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS TR
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BL
+	modelDef(TYPE_ENEMY,  F_SPARK0,  F_SPARK2+1,  6, cb_none,  C_SPARK)  // BOSS BR
+
+game_sprite_anim_die:
+	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
+	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_SPARK)
+	modelDef(TYPE_COIN,   F_SPARK0,  F_SPARK2+1,  3, cb_item,  C_HEART)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   3, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_boss,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   5, cb_none,  C_SPR)
+
+game_sprite_anim_walk:
+	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP1+1,   3, cb_none,  C_SPR)
+	modelDef(TYPE_ENEMY,  F_SKULL0,  F_SKULL1+1, 10, cb_enemy, C_SPR)
+	modelDef(TYPE_COIN,   F_CAP0,    F_CAP3+1,    5, cb_item,  C_SPR)
+	modelDef(TYPE_COIN,   F_HEART,   F_HEART,     1, cb_item,  C_HEART)
+	modelDef(TYPE_ENEMY,  F_BAT0,    F_BAT1+1,    6, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BEETLE0, F_BEETLE1+1, 8, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_EYE0,    F_EYE1+1,    8, cb_enemy, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BOSS_TL,   F_BOSS_TL,   1, cb_boss, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BOSS_TL+1, F_BOSS_TL+1, 1, cb_none, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BOSS_TL+2, F_BOSS_TL+2, 1, cb_none, C_SPR)
+	modelDef(TYPE_ENEMY,  F_BOSS_TL+3, F_BOSS_TL+3, 1, cb_none, C_SPR)
+
+//                PLY SKL POW HRT BAT BTL EYE B1  B2  B3  B4
+model_hp:
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  1,  1,  1
+model_points:   // BCD
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  0,  0,  0
+
+/*
+	CALLBACKS
+*/
+cb_none: {
+	rts
+}
+
+// Falling enemies: skull (straight), bat (zig-zag), beetle (slow, armoured),
+// eye (stops, shoots three times, then drops).
+cb_enemy: {
+	lda sprite_anim_id,x
+	cmp #ANIM_WALK
+	beq walk
+	lda #0                          // spawning / exploding: stand still
+	sta sprite_dir_x,x
+	sta sprite_dir_y,x
+	rts
+walk:
+	lda sprite_model_id,x
+	cmp #MODEL_BAT
+	beq bat
+	cmp #MODEL_BEETLE
+	beq beetle
+	cmp #MODEL_EYE
+	beq eye
+	lda #2                          // skull
+	sta sprite_dir_y,x
+	jmp ground
+beetle:
+	lda #1
+	sta sprite_dir_y,x
+	jmp ground
+
+bat:
+	lda #1
+	sta sprite_dir_y,x
+	lda sprite_dir_x,x
+	bne !+
+	lda #2
+	sta sprite_dir_x,x
+!:
+	inc sprite_var,x                // reverse every 16 frames
+	lda sprite_var,x
+	and #15
+	bne !+
+	lda #0
+	sec
+	sbc sprite_dir_x,x
+	sta sprite_dir_x,x
+!:
+	lda sprite_pos_x_lo,x           // bounce on the walls
+	cmp #PLAY_MIN_X+2
+	bcs !+
+	lda #2
+	sta sprite_dir_x,x
+!:
+	lda sprite_pos_x_lo,x
+	cmp #PLAY_MAX_X-2
+	bcc !+
+	lda #-2
+	sta sprite_dir_x,x
+!:
+	jmp ground
+
+eye:
+	lda sprite_var2,x               // phase: 0 descend, 1-3 shooting, 4 drop
+	beq eye_descend
+	cmp #4
+	bcs eye_drop
+	lda #0
+	sta sprite_dir_y,x
+	dec sprite_var,x
+	bne ground
+	lda #50
+	sta sprite_var,x
+	inc sprite_var2,x
+	lda sprite_pos_y_lo,x
+	clc
+	adc #20
+	tay
+	lda sprite_pos_x_lo,x
+	clc
+	adc #10
+	jsr spawn_ebullet
+	jmp ground
+eye_descend:
+	lda #2
+	sta sprite_dir_y,x
+	lda sprite_pos_y_lo,x
+	cmp #80
+	bcc ground
+	lda #1
+	sta sprite_var2,x
+	lda #25
+	sta sprite_var,x
+	jmp ground
+eye_drop:
+	lda #2
+	sta sprite_dir_y,x
+
+ground:
+	lda sprite_pos_y_lo,x
+	cmp #GROUND
+	bcc touch
+	lda #GROUND
+	sta sprite_pos_y_lo,x
+	lda #0
+	sta sprite_dir_x,x
+	sta sprite_dir_y,x
+	dec sprite_timeout,x            // landed enemies fade out after a while
+	bne touch
+	lda #ANIM_DIE
+	jmp model_set_anim
+touch:
+	lda sprite_pos_y_lo,x
+	cmp #205
+	bcc done
+	ldy #2
+	lda #20
+	jsr touch_player
+	bcc done
+	jmp player_hit
+done:
+	rts
+}
+
+// power capsule (+1 power, +5 points) and heart (+1 life, max 5)
+cb_item: {
+	lda sprite_anim_id,x
+	cmp #ANIM_DIE
+	bne !+
+	lda #0
+	sta sprite_dir_y,x
+	rts
+!:
+	lda #1
+	sta sprite_dir_y,x
+	lda sprite_pos_y_lo,x
+	cmp #GROUND
+	bcc touch
+	lda #GROUND
+	sta sprite_pos_y_lo,x
+	lda #0
+	sta sprite_dir_y,x
+	dec sprite_timeout,x
+	bne touch
+	lda #ANIM_DIE
+	jmp model_set_anim
+touch:
+	lda sprite_pos_y_lo,x
+	cmp #205
+	bcc done
+	ldy #7
+	lda #16
+	jsr touch_player
+	bcc done
+	lda sprite_model_id,x
+	cmp #MODEL_HEART
+	beq heart
+	lda #$05
+	jsr add_score
+	jsr power_up
+	jmp gone
+heart:
+	lda lives
+	cmp #5
+	bcs gone
+	inc lives
+	lda #<msg_life
+	ldy #>msg_life
+	jsr show_msg
+gone:
+	lda #ANIM_DIE
+	jmp model_set_anim
+done:
+	rts
+}
+
+/*
+	X = object, A = right edge offset, Y = left edge offset.
+	Carry set when the object overlaps the player's ship horizontally.
+*/
+touch_player: {
+	sty tp_left
+	clc
+	adc sprite_pos_x_lo,x
+	ldy playerid
+	cmp sprite_pos_x_lo,y
+	bcc no
+	lda sprite_pos_x_lo,y
+	clc
+	adc #14
+	sec
+	sbc tp_left
+	cmp sprite_pos_x_lo,x
+	bcc no
+	sec
+	rts
+no:
+	clc
+	rts
+}
+tp_left:
+	.byte 0
+
+// A = model, X = object whose position is used. Keeps X.
+spawn_item: {
+	stx si_save
+	jsr model_alloc
+	cmp #$ff
+	beq out
+	tax
+	ldy si_save
+	lda sprite_pos_x_lo,y
+	sta sprite_pos_x_lo,x
+	lda sprite_pos_y_lo,y
+	sta sprite_pos_y_lo,x
+	lda #150                        // seconds on the ground before vanishing
+	sta sprite_timeout,x
+out:
+	ldx si_save
+	rts
+}
+si_save:	.byte 0
+
+// A = BCD points
+add_score: {
+	sed
+	clc
+	adc score+1
+	sta score+1
+	lda score
+	adc #0
+	sta score
+	cld
+	rts
+}
+
+/*
+	A bullet hit enemy X. Keeps X.
+*/
+enemy_damage: {
+	lda sprite_model_id,x
+	cmp #MODEL_BOSS_TL
+	bcs boss
+	dec sprite_hp,x
+	beq kill
+	lda #4                          // armour: flash white
+	sta sprite_flash,x
+	rts
+kill:
+	ldy sprite_model_id,x
+	lda model_points,y
+	jsr add_score
+	lda #ANIM_DIE
+	jsr model_set_anim
+
+	dec heart_ctr                   // drops: a heart every 30 kills,
+	bne coin                        // a power capsule every 7
+	lda #30
+	sta heart_ctr
+	lda lives
+	cmp #5
+	bcs coin
+	lda #MODEL_HEART
+	jmp spawn_item
+coin:
+	dec coin_ctr
+	bne done
+	lda #7
+	sta coin_ctr
+	lda #MODEL_POWER
+	jmp spawn_item
+done:
+	rts
+
+boss:
+	stx ed_save
+	dec boss_hp
+	beq boss_dead
+	.for (var i=0;i<4;i++) {
+		ldy boss_ids+i
+		lda #3
+		sta sprite_flash,y
+	}
+	ldx ed_save
+	rts
+boss_dead:
+	.for (var i=0;i<4;i++) {
+		ldx boss_ids+i
+		lda #ANIM_DIE
+		jsr model_set_anim
+	}
+	lda #$50
+	jsr add_score
+	ldx boss_ids+2
+	lda #MODEL_POWER
+	jsr spawn_item
+	ldx boss_ids+3
+	lda #MODEL_POWER
+	jsr spawn_item
+	ldx boss_ids+0
+	lda #MODEL_HEART
+	jsr spawn_item
+	ldx ed_save
+	rts
+}
+ed_save:	.byte 0
+
+/*
+	BOSS: four sprites (2x2) moving together. The top-left part drives the
+	others by setting the same direction on all of them.
+*/
+// X = top-left part, just allocated. There are always 3 free sprites
+// (game_put_enemy waits for them).
+spawn_boss_parts: {
+	stx boss_ids
+	.for (var p=1;p<4;p++) {
+		lda #MODEL_BOSS_TL+p
+		jsr model_alloc
+		sta boss_ids+p
+		ldy boss_ids
+		lda sprite_pos_x_lo,y
+		.if ((p & 1) != 0) {
+			clc
+			adc #24
+		}
+		sta sprite_pos_x_lo,x
+		lda sprite_pos_y_lo,y
+		.if (p >= 2) {
+			clc
+			adc #21
+		}
+		sta sprite_pos_y_lo,x
+	}
+	lda boss_count                  // 20, 30, 40, 50 hits
+	cmp #3
+	bcc !+
+	lda #3
+!:
+	tax
+	lda boss_hp_table,x
+	sta boss_hp
+	inc boss_count
+	lda #0
+	sta boss_phase
+	sta boss_timer
+	sta boss_side
+	ldx boss_ids
+	rts
+}
+boss_hp_table:
+	.byte 20,30,40,50
+
+cb_boss: {
+	lda sprite_anim_id,x
+	cmp #ANIM_WALK
+	beq walk
+	lda #0
+	sta boss_dx
+	sta boss_dy
+	jmp boss_set_dir
+walk:
+	lda boss_phase
+	bne patrol
+	lda #0                          // phase 0: come down
+	sta boss_dx
+	lda #1
+	sta boss_dy
+	lda sprite_pos_y_lo,x
+	cmp #66
+	bcc !+
+	inc boss_phase
+	lda #1
+	sta boss_dx
+	lda #0
+	sta boss_dy
+!:
+	jmp boss_set_dir
+
+patrol:
+	lda sprite_pos_x_lo,x           // phase 1: left/right and shoot
+	cmp #PLAY_MIN_X+2
+	bcs !+
+	lda #1
+	sta boss_dx
+!:
+	lda sprite_pos_x_lo,x
+	cmp #PLAY_MAX_X-24-2
+	bcc !+
+	lda #-1
+	sta boss_dx
+!:
+	jsr boss_set_dir
+	inc boss_timer
+	lda boss_timer
+	cmp #36
+	bcc done
+	lda #0
+	sta boss_timer
+	lda boss_side
+	eor #1
+	sta boss_side
+	lda sprite_pos_y_lo,x
+	clc
+	adc #36
+	tay
+	lda boss_side
+	beq left
+	lda sprite_pos_x_lo,x
+	clc
+	adc #34
+	jmp spawn_ebullet
+left:
+	lda sprite_pos_x_lo,x
+	clc
+	adc #10
+	jmp spawn_ebullet
+done:
+	rts
+}
+
+// apply boss_dx/boss_dy to all four parts. Keeps X.
+boss_set_dir: {
+	stx bs_save
+	.for (var i=0;i<4;i++) {
+		ldx boss_ids+i
+		lda boss_dx
+		sta sprite_dir_x,x
+		lda boss_dy
+		sta sprite_dir_y,x
+	}
+	ldx bs_save
+	rts
+}
+bs_save:	.byte 0
+
+/*
+	Player touched an enemy or an enemy bullet: lose a life, blow up every
+	normal enemy and remove enemy bullets. The boss survives.
+*/
+player_hit: {
+	stx hit_savex
+	lda #10
+	sta hit_flash
+	dec lives
+	bne !+
+	lda #1
+	sta gameover
+!:
+	lsr power                       // lose half of the power
+	jsr ebullets_clear
+	ldx #0
+next:
+	lda sprite_state,x
+	beq skip
+	lda sprite_type,x
+	cmp #TYPE_ENEMY
+	bne skip
+	lda sprite_model_id,x
+	cmp #MODEL_BOSS_TL
+	bcs skip
+	lda sprite_anim_id,x
+	cmp #ANIM_DIE
+	beq skip
+	lda #ANIM_DIE
+	jsr model_set_anim
+skip:
+	inx
+	cpx #max_sprites
+	bne next
+	ldx hit_savex
+	rts
+}
+hit_savex:
+	.byte 0
+
+/*
+	PLAYER: runs left/right on its own, the button fires and turns around.
+*/
+update_player: {
+	ldy playerid
+	lda sprite_dir_x,y
+	bne !+
+	lda #2
+	sta sprite_dir_x,y
+!:
+	lda sprite_pos_x_lo,y
+	cmp #PLAY_MIN_X
+	bcs !+
+	lda #PLAY_MIN_X
+	sta sprite_pos_x_lo,y
+	lda #2
+	sta sprite_dir_x,y
+	jmp check_press
+!:
+	lda sprite_pos_x_lo,y
+	cmp #PLAY_MIN_X+112             // ship is 16 pixels wide
+	bcc check_press
+	lda #PLAY_MIN_X+112
+	sta sprite_pos_x_lo,y
+	lda #-2
+	sta sprite_dir_x,y
+
+check_press:
+	lda joy            
+	and #$10
+	beq none
+	ldx power
+	lda pressed_time
+	cmp fire_delay,x
+	bcc none
+	lda #0
+	sta pressed_time
+
+	ldy playerid
+	lda power
+	cmp #3
+	bcs double
+	lda sprite_pos_x_lo,y
+	clc
+	adc #7
+	jsr fire_bullet
+	jmp turn
+double:
+	lda sprite_pos_x_lo,y
+	clc
+	adc #3
+	jsr fire_bullet
+	ldy playerid
+	lda sprite_pos_x_lo,y
+	clc
+	adc #11
+	jsr fire_bullet
+
+turn:
+	ldy playerid
+	lda sprite_dir_x,y              // turn around
+	bmi !+
+	lda #-2
+	sta sprite_dir_x,y
+	jmp none
+!:
+	lda #2
+	sta sprite_dir_x,y
+none:
+	rts
+}
+
+fire_delay:     // frames between shots for power 0..5
+	.byte 11,10,9,8,7,6
+
+// capsule collected
+power_up: {
+	lda power
+	cmp #5
+	bcs max
+	inc power
+	lda #<msg_power
+	ldy #>msg_power
+	jmp show_msg
+max:
+	lda #<msg_max
+	ldy #>msg_max
+	jmp show_msg
+}
+
+/*
+	TIMELINE
+*/
+// start the timeline for the current mode / level
+start_timeline: {
+	lda #0
+	sta game_time_hi
+	sta game_time_lo
+	sta time_frac
+	sta stage_done
+	lda game_mode
+	bne levels
+	lda #<endless_timeline
+	sta timeline_lo
+	lda #>endless_timeline
+	sta timeline_hi
+	jmp set
+levels:
+	ldx level_idx
+	lda level_table_lo,x
+	sta timeline_lo
+	lda level_table_hi,x
+	sta timeline_hi
+set:
+	lda timeline_lo
+	sta game_idx_lo
+	lda timeline_hi
+	sta game_idx_hi
+	rts
+}
+
+// each loop through the levels (or the endless timeline) runs it faster
+set_speed: {
+	ldx loop_count
+	cpx #4
+	bcc !+
+	ldx #4
+!:
+	lda speed_table,x
+	sta speed_frac
+	rts
+}
+speed_table:
+	.byte 0,64,128,192,255
+
+// A = sprites in use
+count_active: {
+	ldx #0
+	ldy #0
+!:
+	lda sprite_state,x
+	beq skip
+	iny
+skip:
+	inx
+	cpx #max_sprites
+	bne !-
+	tya
+	rts
+}
+
+game_put_enemy:{
+cont:
+	lda game_idx_lo
+	sta $04
+	lda game_idx_hi
+	sta $05
+
+	ldy #1
+	lda ($04),y
+	cmp #$ff
+	bne check
+	dey
+	lda ($04),y
+	cmp #$ff
+	bne check
+
+	lda game_mode                   // end of the timeline
+	beq loop_timeline
+	lda #1                          // levels: wait for the last enemy
+	sta stage_done
+	rts
+loop_timeline:
+	inc loop_count                  // endless: again, faster
+	jsr set_speed
+	lda #0
+	sta game_time_hi
+	sta game_time_lo
+	lda timeline_lo
+	sta game_idx_lo
+	lda timeline_hi
+	sta game_idx_hi
+	jmp cont
+
+check:
+	ldy #1
+	lda game_time_hi
+	cmp ($04),y
+	bcc leave
+	bne spawn
+	dey
+	lda game_time_lo
+	cmp ($04),y
+	bcc leave
+
+spawn:
+	ldy #2
+	lda ($04),y
+	cmp #MODEL_BOSS_TL
+	bne !+
+	jsr count_active                // the boss needs 4 sprites
+	cmp #max_sprites-6
+	bcs leave
+	ldy #2
+	lda ($04),y
+!:
+	jsr model_alloc
+	cmp #$ff
+	beq leave
+	tax
+	ldy #3
+	lda ($04),y
+	sta sprite_pos_x_lo,x
+	iny
+	lda ($04),y
+	sta sprite_pos_y_lo,x
+
+	ldy #2
+	lda ($04),y
+	cmp #MODEL_BOSS_TL
+	bne !+
+	jsr spawn_boss_parts
+!:
+	lda game_idx_lo
+	clc
+	adc #5
+	sta game_idx_lo
+	lda game_idx_hi
+	adc #0
+	sta game_idx_hi
+	jmp cont
+
+leave:
+	inc game_time_lo
+	bne !+
+	inc game_time_hi
+!:
+	lda time_frac
+	clc
+	adc speed_frac
+	sta time_frac
+	bcc !+
+	inc game_time_lo
+	bne !+
+	inc game_time_hi
+!:
+	rts
+}
+
+game_idx_lo:	.byte 0
+game_idx_hi:	.byte 0
+game_time_hi:	.byte 0
+game_time_lo:	.byte 0
+timeline_lo:	.byte 0
+timeline_hi:	.byte 0
+time_frac:	.byte 0
+speed_frac:	.byte 0
+loop_count:	.byte 0
+level_idx:	.byte 0
+
+boss_ids:	.byte 0,0,0,0
+boss_hp:	.byte 0
+boss_phase:	.byte 0
+boss_timer:	.byte 0
+boss_side:	.byte 0
+boss_dx:	.byte 0
+boss_dy:	.byte 0
+boss_count:	.byte 0
+coin_ctr:	.byte 7
+power:	.byte 0
+heart_ctr:	.byte 30
