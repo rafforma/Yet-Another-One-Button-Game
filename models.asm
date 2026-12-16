@@ -246,7 +246,8 @@ done:
 	rts
 }
 
-// power capsule (+1 power, +5 points) and heart (+1 life, max 5)
+// power capsule (+1 power, +5 points) and heart (+1 life, max 5) fall
+// off the bottom; the power-down lands and stays a while
 cb_item: {
 	lda sprite_anim_id,x
 	cmp #ANIM_DIE
@@ -257,6 +258,16 @@ cb_item: {
 !:
 	lda #1
 	sta sprite_dir_y,x
+	lda sprite_model_id,x           // power-ups and hearts fall through,
+	cmp #MODEL_PDOWN                // only power-downs stay on the ground
+	beq land
+	lda sprite_pos_y_lo,x
+	cmp #250                        // under the bottom border: gone
+	bcc touch
+	lda #4                          // free the slot
+	sta sprite_state,x
+	rts
+land:
 	lda sprite_pos_y_lo,x
 	cmp #GROUND
 	bcc touch
