@@ -5,7 +5,7 @@
 	mouth. Player bullets hit it when they enter one of its characters
 	(boss_flag table). No sprites are used.
 */
-.var BOSS_TOP   = 4                  // screen row of its top when fully out
+.var BOSS_TOP   = 2                  // screen row of its top: right under the power bar
 .var BOSS_COL   = 12
 .var BOSS_ROWS  = BOSS_H+2           // rows it can cover (bobbing 0..2)
 .var BOSS_MOUTH = 6                  // map row of the mouth's lower lip

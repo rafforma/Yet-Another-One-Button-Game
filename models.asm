@@ -790,6 +790,7 @@ heart_ctr:	.byte 30
 hud_spawn: {
 	lda #MODEL_HUD_L
 	jsr model_alloc
+	sta hud_ids
 	tay
 	lda #24+13*8
 	sta sprite_pos_x_lo,y
@@ -797,6 +798,7 @@ hud_spawn: {
 	sta sprite_pos_y_lo,y
 	lda #MODEL_HUD_R
 	jsr model_alloc
+	sta hud_ids+1
 	tay
 	lda #24+27*8-24
 	sta sprite_pos_x_lo,y
@@ -809,6 +811,15 @@ hud_spawn: {
 }
 
 hud_update: {
+	lda #C_HUD                      // white over the (yellow) boss
+	ldx boss_on
+	beq !+
+	lda #1
+!:
+	ldx hud_ids
+	sta sprite_color,x
+	ldx hud_ids+1
+	sta sprite_color,x
 	lda lives
 	cmp hud_lives
 	beq do_score
@@ -934,4 +945,5 @@ hd_g3:		.byte 0
 hd_t:		.byte 0
 hud_lives:	.byte $ff
 hud_force:	.byte $ff
+hud_ids:	.byte 0,0
 hud_score:	.word 0
