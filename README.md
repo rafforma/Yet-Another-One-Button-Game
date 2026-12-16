@@ -47,9 +47,11 @@ lowers it: dodge it by turning. Losing a life halves the level.
 Requires Java, [KickAssembler](http://theweb.dk/KickAssembler/) and (optionally) VICE / exomizer.
 
 ```
-make                      # build/game.prg
+make                      # build/yaobg.prg
 make run                  # build and start in VICE (x64sc)
-make release              # packed build/yaobg.prg (needs exomizer)
+make boss                 # test build: the boss appears at once
+make cover                # media/cover.png
+make release              # packed build/release/yaobg.prg (needs exomizer)
 make KICKASS=/path/KickAss.jar   # if KickAss.jar lives elsewhere
 ```
 
