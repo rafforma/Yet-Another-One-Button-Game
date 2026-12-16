@@ -2044,8 +2044,8 @@ title_txt:
 	scrText(5,15,1,"ONE BUTTON")
 	scrText(6,18,1,"GAME")
 	scrText(15,14,1,"PRESS BUTTON")
-	scrText(18,13,3,"PROGRAMMED BY")
-	scrText(19,15,7,"ANNINAGEMS")
+	scrText(10,13,3,"PROGRAMMED BY")
+	scrText(11,15,7,"ANNINAGEMS")
 	scrText(22,13,3,"HI SCORE 0000")
 	.word $ffff
 newrec_txt:
