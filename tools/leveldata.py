@@ -5,7 +5,7 @@ the editor (tools/editor.py), turned into assembler here.
 
 PROJECT
 	tiles:    super tiles, 4 x 4 multicolour characters (16 x 32 fat
-	          pixels). Each: name, colour (theme index 0-7: the accents,
+	          pixels). Each: name, colour (0-7, colour RAM: the accents,
 	          colour RAM), pixels (32 strings of 16 digits 0-3:
 	          0 background, 1 $d022 dark, 2 $d023 structure, 3 accent).
 	sections: map sections, scrolled into view by a "section" event.
@@ -631,20 +631,17 @@ def generate(project):
 C64 = [(0, 0, 0), (255, 255, 255), (159, 78, 68), (106, 191, 198), (160, 87, 163), (92, 171, 94),
        (80, 69, 155), (201, 212, 135), (161, 104, 60), (109, 84, 18), (203, 126, 117), (98, 98, 98),
        (137, 137, 137), (154, 226, 155), (136, 126, 203), (173, 173, 173)]
-THEMES = [
-    ("CLASSIC",  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
-    ("PHOSPHOR", [0, 1, 5, 5, 5, 5, 0, 5, 8, 9, 10, 11, 5, 13, 14, 13]),
-    ("NEON",     [0, 1, 4, 4, 4, 3, 0, 3, 8, 9, 10, 11, 6, 13, 14, 14]),
-    ("SUNSET",   [0, 1, 2, 7, 2, 7, 9, 7, 8, 9, 10, 11, 8, 13, 15, 10]),
+THEMES = [                              # one palette now (theme.asm tm); the
+    ("GAME", [0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 10, 11, 12, 13, 14, 15]),   # editor keeps the index
 ]
 BG_IDX = 6
-THEME_DIM = [0, 11, 6, 0]               # theme.asm theme_dim: $d022
+MC_DARK, MC_LIGHT = 6, 14               # theme.asm: $d022, $d023
 
 
 def tile_palette(theme, colour):
     """RGB of the four pixel values of a tile with that accent colour"""
     tm = THEMES[theme][1]
-    return [C64[tm[BG_IDX]], C64[THEME_DIM[theme]], C64[tm[3]], C64[tm[colour]]]
+    return [C64[tm[BG_IDX]], C64[MC_DARK], C64[MC_LIGHT], C64[tm[colour]]]
 
 
 def render_tile(tile, theme, scale=1, back=None):

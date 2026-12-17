@@ -482,7 +482,7 @@ flashdone:
 }
 
 /*
-	TITLE SCREEN: tap = next colour theme, hold = play.
+	TITLE SCREEN: hold = play.
 	After a while without input the hall of fame is shown.
 */
 .var ATTRACT_FRAMES = 400
@@ -498,7 +498,6 @@ redraw:
 	jsr draw_walls
 	print(title_txt)
 	showHi(0,bank+$0400+22*40+22)
-	jsr draw_theme_name
 	
 	jsr wait_release
 	lda #0
@@ -544,12 +543,9 @@ blink:
 released:
 	lda t_hold
 	beq to_loop
-	lda #0                          // a tap: next colour theme
+	lda #0                          // a tap: nothing, hold to play
 	sta t_hold
-	lda #SFX_TAP
-	jsr sfx_play
-	jsr next_theme
-	jmp redraw
+	jmp loop
 to_loop:
 	jmp loop
 }
@@ -2112,7 +2108,6 @@ title_txt:
 	scrText(5,15,1,"ONE BUTTON")
 	scrText(6,18,1,"GAME")
 	scrText(15,14,1,"HOLD TO PLAY")
-	scrText(17,14,3,"TAP: COLOURS")
 	scrText(10,13,3,"PROGRAMMED BY")
 	scrText(11,14,7,"ANNINAGAMES")
 	scrText(22,13,3,"HI SCORE 0000")

@@ -31,8 +31,7 @@ shoot the falling skulls and don't run into the ones that have landed.
 
 ## Controls
 One button: joystick fire (port 2 or 1) or SPACE.
-On the title screen **tap** to change the colour theme (Classic, Phosphor,
-Neon, Sunset), **hold** to play.
+On the title screen **hold** to play.
 Leave the title alone for a few seconds to see the **hall of fame** (top 5).
 Made the top 5? Enter your 3 letters arcade style: **tap** for the next letter, **hold** to confirm.
 
@@ -65,7 +64,7 @@ lowers it: dodge it by turning. Losing a life halves the level.
   (difficulty per level: `diff_*` tables in `models.asm`)
 - `sfx.asm` – SID sound effects (all 3 voices, no music): edit the `sfxDef` table
 - `hof.asm` – hall of fame tables, name entry, attract mode
-- `theme.asm` – colour themes (every colour goes through the theme map `tm`)
+- `theme.asm` – the palette (every colour goes through the map `tm`; $d022 / $d023 of the tiles)
 - `chars.asm` – custom charset: character bullets, stars, walls, big power bar, messages
 - `tools/make_sprites.py` – the hires sprites as editable ASCII art → `sprites_hires.bin`
   (`make sprites_hires.bin`, preview in `build/sprites_preview.png`)
@@ -88,7 +87,7 @@ make KICKASS=/path/KickAss.jar   # if KickAss.jar lives elsewhere
 ```
 
 Test builds with a simulated button (for unattended runs in VICE):
-`java -jar KickAss.jar game.asm :autoplay=1 [:shortlevel=1] [:startpower=N] [:lowhof=1] [:bossnow=1] [:bossweak=1] [:bosstough=1] [:theme=N]`
+`java -jar KickAss.jar game.asm :autoplay=1 [:shortlevel=1] [:startpower=N] [:lowhof=1] [:bossnow=1] [:bossweak=1] [:bosstough=1]`
 
 `old/` holds earlier experimental versions of the source, kept for reference.
 

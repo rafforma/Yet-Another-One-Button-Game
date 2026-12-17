@@ -55,11 +55,6 @@ class Editor(tk.Tk):
         ttk.Button(bar, text="Prova livello (F5)", command=self.try_level).pack(side="left", padx=4)
         ttk.Button(bar, text="Annulla (Ctrl+Z)", command=self.undo).pack(side="left")
         ttk.Button(bar, text="Ripeti (Ctrl+Y)", command=self.redo).pack(side="left", padx=4)
-        ttk.Label(bar, text="  Tema:").pack(side="left")
-        tcb = ttk.Combobox(bar, state="readonly", width=10, values=[n for n, _ in ld.THEMES])
-        tcb.current(0)
-        tcb.pack(side="left")
-        tcb.bind("<<ComboboxSelected>>", lambda e: self.set_theme(tcb.current()))
         self.status = ttk.Label(bar, text="", anchor="e")
         self.status.pack(side="right", fill="x", expand=True)
 
@@ -284,8 +279,8 @@ class TilesTab(ttk.Frame):
         right.pack(side="left", fill="y")
         ttk.Label(right, text="Penna (tasti 0-3)").pack(anchor="w")
         self.pen_btns = []
-        for v, txt in enumerate(("0 sfondo", "1 scuro ($d022)", "2 struttura ($d023)",
-                                 "3 accento (colore del tile)")):
+        for v, txt in enumerate(("0 sfondo (nero)", "1 scuro (blu, $d022)", "2 chiaro (azzurro, $d023)",
+                                 "3 colore del tile")):
             f = ttk.Frame(right)
             f.pack(fill="x")
             sw = tk.Label(f, width=3, relief="ridge")
@@ -296,7 +291,7 @@ class TilesTab(ttk.Frame):
         for v, txt in (("pen", "matita"), ("fill", "riempi"), ("line_h", "riga orizzontale"),
                        ("line_v", "riga verticale")):
             ttk.Radiobutton(right, text=txt, variable=self.tool, value=v).pack(anchor="w")
-        ttk.Label(right, text="Colore accento (indice tema 0-7)").pack(anchor="w", pady=(8, 0))
+        ttk.Label(right, text="Colore del tile (0-7)").pack(anchor="w", pady=(8, 0))
         cf = ttk.Frame(right)
         cf.pack(anchor="w")
         self.col_btns = []
@@ -343,7 +338,7 @@ class TilesTab(ttk.Frame):
             "2 × 2 caratteri ripetuti in ogni cella vuota, anche in quelle vuote dei tile. "
             "Scorre sempre, anche quando la mappa è ferma: se è più lento della "
             "mappa sembra lontano. Velocità in 256esimi di pixel per frame. "
-            "Penna come per i tile (1 scuro, 2 struttura, 3 il colore del tile "
+            "Penna come per i tile (1 blu, 2 azzurro, 3 il colore del tile "
             "'empty', o del tile in cui si trova).\n"
             "A destra: lo sfondo e, in bianco, una riga della mappa che scorre.")).pack(anchor="w")
         self.bphase = 0.0
@@ -719,7 +714,7 @@ class TurretsTab(ttk.Frame):
         pf = ttk.Frame(self.draw_frame)
         pf.grid(row=1, column=0, columnspan=2, sticky="w", pady=6)
         self.pen_sw = []
-        for v, txt in enumerate(("0 sfondo", "1 scuro", "2 struttura", "3 accento")):
+        for v, txt in enumerate(("0 sfondo", "1 blu", "2 azzurro", "3 colore")):
             sw = tk.Label(pf, width=2, relief="ridge")
             sw.grid(row=v // 2, column=(v % 2) * 2)
             ttk.Radiobutton(pf, text=txt, variable=self.pen, value=v).grid(

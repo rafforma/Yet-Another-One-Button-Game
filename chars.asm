@@ -5,7 +5,7 @@
 	  sprites (x multiplexing) stay free for enemies and the boss
 	- the backdrop (a far layer in parallax), walls, power bar, short messages
 */
-.var BG          = 6                 // blue
+.var BG          = 6                 // the background (tm: black)
 .var CHARSET     = bank+$2000
 .var SCR_TOP     = 0                 // first row of the scrolling playfield
 .var SCREEN      = bank+$0400
@@ -192,8 +192,7 @@ init_charset: {
 	lda $d016
 	ora #$10
 	sta $d016
-	lda theme_idx
-	jsr set_theme                   // $d020/$d021/$d022/$d023
+	jsr colours_init                // $d020/$d021/$d022/$d023
 	rts
 }
 
