@@ -31,8 +31,10 @@ level_1_data: {
 level_2_data: {
 	.var L = List()
 	.if (shortlevel) {
+		p_section(L, 20, SECTION_PIATTAFORMA)
 		p_line(L, 50, MODEL_EYE, 2, 60, lane(6), DARK)
 	} else {
+		p_section(L, 20, SECTION_PIATTAFORMA)
 		p_row(L, 50, MODEL_EYE, List().add(2,10), DARK)
 		h_snake(L, 250, MODEL_BAT, WAVE_WIDE, 8, 12, 6.5, LIGHT)
 		p_row(L, 450, MODEL_EYE, List().add(4,8), LIGHT)
