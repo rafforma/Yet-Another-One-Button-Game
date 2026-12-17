@@ -11,7 +11,7 @@ level_1_data: {
 	} else {
 		p_section(L, 90, SECTION_PIATTAFORMA)
 		h_snake(L, 100, MODEL_BAT, WAVE_SNAKE, 6, 14, 7, LIGHT)
-		p_section(L, 210, SECTION_TOWER_2)
+		p_section(L, 295, SECTION_TOWER)
 		h_snake(L, 300, MODEL_BAT, WAVE_SNAKE, 6, 14, 10, DARK)
 		h_row(L, 500, MODEL_SKULL, WAVE_RIPPLE, List().add(4,7,10,13), 1, LIGHT)
 		h_row(L, 580, MODEL_SKULL, WAVE_RIPPLE, List().add(5,8,11,14), 1, DARK)
