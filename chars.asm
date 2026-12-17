@@ -579,6 +579,12 @@ hit_loop:
 	jmp skip
 
 draw:
+	jsr turret_hit                  // the map's char turrets
+	ldx bu_i
+	bcc plain
+	lda #0
+	sta pb_on,x
+	jmp skip
 plain:
 	ldx bu_i
 	lda #1

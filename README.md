@@ -15,7 +15,10 @@
 > `levels/project.json`: edit them with `make editor` (`tools/editor.py`;
 > Ctrl+S saves and writes `tiles.asm` / `level_data.asm`, F5 runs the
 > current level in VICE with the test flag `:startlevel=N`). Stars are fixed
-> and scroll with the playfield.
+> and scroll with the playfield. Sections carry destructible turrets
+> (`turrets.asm`): 2x2-character ones stamped on the map, which leave a
+> wreck, or sprites that follow the scroll; each type has its life, fire
+> (none, straight, aimed, fans of 3 / 5), rate and points.
 
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.

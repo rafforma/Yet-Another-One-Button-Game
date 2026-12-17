@@ -66,9 +66,11 @@ class Editor(tk.Tk):
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         self.tiles_tab = TilesTab(self.nb, self)
+        self.turrets_tab = TurretsTab(self.nb, self)
         self.sections_tab = SectionsTab(self.nb, self)
         self.levels_tab = LevelsTab(self.nb, self)
         self.nb.add(self.tiles_tab, text="Tile")
+        self.nb.add(self.turrets_tab, text="Torrette")
         self.nb.add(self.sections_tab, text="Sezioni")
         self.nb.add(self.levels_tab, text="Livelli")
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self.current_tab().refresh())
@@ -99,7 +101,7 @@ class Editor(tk.Tk):
     def restore(self, snap):
         self.project = json.loads(snap)
         self.cache.clear()
-        for tab in (self.tiles_tab, self.sections_tab, self.levels_tab):
+        for tab in (self.tiles_tab, self.turrets_tab, self.sections_tab, self.levels_tab):
             tab.reload()
         self.current_tab().refresh()
         self.update_status()
@@ -121,7 +123,7 @@ class Editor(tk.Tk):
         return self.nametowidget(self.nb.select())
 
     def update_status(self):
-        n = ld.count_chars(self.project["tiles"])
+        n = ld.count_chars(self.project["tiles"], self.project)
         errs = ld.check(self.project)
         txt = f"caratteri {n}/{len(ld.FREE)}"
         if errs:
@@ -544,6 +546,273 @@ class TilesTab(ttk.Frame):
 
 
 # =========================================================================
+FIRE_LABELS = {"none": "non spara", "straight": "dritto", "aimed": "mirato",
+               "fan3": "ventaglio da 3", "fan5": "ventaglio da 5"}
+
+
+class TurretsTab(ttk.Frame):
+    CW, CH = 24, 12                     # a fat pixel
+
+    def __init__(self, master, ed):
+        super().__init__(master, padding=6)
+        self.ed = ed
+        self.sel = 0
+        self.pen = tk.IntVar(value=2)
+        self.stroke = False
+
+        left = ttk.Frame(self)
+        left.pack(side="left", fill="y")
+        ttk.Label(left, text="Tipi di torretta").pack(anchor="w")
+        self.lb = tk.Listbox(left, width=24, height=16, exportselection=False)
+        self.lb.pack(fill="y", expand=True)
+        self.lb.bind("<<ListboxSelect>>", self.on_select)
+        for txt, cmd in (("Nuova a caratteri", lambda: self.new("char")),
+                         ("Nuova sprite", lambda: self.new("sprite")),
+                         ("Duplica", self.dup), ("Rinomina", self.rename),
+                         ("Elimina", self.delete)):
+            ttk.Button(left, text=txt, command=cmd).pack(fill="x")
+
+        mid = ttk.Frame(self, padding=(10, 0))
+        mid.pack(side="left", fill="y")
+        self.draw_frame = ttk.Frame(mid)
+        self.draw_frame.pack(anchor="w")
+        self.cvs = {}
+        for i, (key, txt) in enumerate((("intact", "Intatta"), ("wreck", "Distrutta"))):
+            f = ttk.Frame(self.draw_frame, padding=(0, 0, 12, 0))
+            f.grid(row=0, column=i)
+            ttk.Label(f, text=txt).pack(anchor="w")
+            cv = tk.Canvas(f, width=8 * self.CW, height=16 * self.CH, highlightthickness=0,
+                           cursor="pencil")
+            cv.pack()
+            for b in ("<Button-1>", "<B1-Motion>"):
+                cv.bind(b, lambda e, k=key: self.paint(e, k, self.pen.get()))
+            for b in ("<Button-3>", "<B3-Motion>"):
+                cv.bind(b, lambda e, k=key: self.paint(e, k, 0))
+            cv.bind("<ButtonRelease-1>", self.end_stroke)
+            cv.bind("<ButtonRelease-3>", self.end_stroke)
+            self.cvs[key] = cv
+        pf = ttk.Frame(self.draw_frame)
+        pf.grid(row=1, column=0, columnspan=2, sticky="w", pady=6)
+        self.pen_sw = []
+        for v, txt in enumerate(("0 sfondo", "1 scuro", "2 struttura", "3 accento")):
+            sw = tk.Label(pf, width=2, relief="ridge")
+            sw.grid(row=v // 2, column=(v % 2) * 2)
+            ttk.Radiobutton(pf, text=txt, variable=self.pen, value=v).grid(
+                row=v // 2, column=(v % 2) * 2 + 1, sticky="w")
+            self.pen_sw.append(sw)
+        ttk.Button(self.draw_frame, text="Copia intatta → distrutta",
+                   command=self.copy_wreck).grid(row=2, column=0, sticky="w")
+        ttk.Label(self.draw_frame, foreground="#555", wraplength=380, justify="left", text=(
+            "2 × 2 caratteri, stampati sulla mappa. L'accento (3) prende il colore del "
+            "tile sotto la torretta. Quando è distrutta i suoi caratteri diventano quelli "
+            "della seconda immagine.")).grid(row=3, column=0, columnspan=2, sticky="w", pady=6)
+        self.sprite_frame = ttk.Frame(mid)
+        self.sprite_cv = tk.Canvas(self.sprite_frame, width=200, height=110,
+                                   highlightthickness=0, bg="#1c1c28")
+        self.sprite_cv.pack(anchor="w")
+        ttk.Label(self.sprite_frame, foreground="#555", wraplength=380, justify="left", text=(
+            "Uno sprite che segue la mappa (3 × 3 caratteri). Il colore è quello della "
+            "polarità scelta quando la metti nella sezione. I disegni sono quelli degli "
+            "sprite del gioco: TURRET o CORE.")).pack(anchor="w", pady=6)
+
+        self.form = ttk.LabelFrame(self, text="Proprietà", padding=8)
+        self.form.pack(side="left", fill="y")
+        self.reload()
+
+    def types(self):
+        return self.ed.project.get("turrets", [])
+
+    def tt(self):
+        return self.types()[self.sel] if self.types() else None
+
+    def reload(self):
+        self.sel = max(0, min(self.sel, len(self.types()) - 1))
+        self.lb.delete(0, "end")
+        for t in self.types():
+            self.lb.insert("end", f"{t['name']}   ({'caratteri' if t['kind'] == 'char' else 'sprite'})")
+        if self.types():
+            self.lb.selection_set(self.sel)
+        self.refresh()
+
+    def on_select(self, e):
+        s = self.lb.curselection()
+        if s:
+            self.sel = s[0]
+            self.refresh()
+
+    def refresh(self):
+        t = self.tt()
+        self.draw_frame.pack_forget()
+        self.sprite_frame.pack_forget()
+        self.build_form()
+        if not t:
+            return
+        if t["kind"] == "char":
+            self.draw_frame.pack(anchor="w")
+            pal = ld.tile_palette(self.ed.theme.get(), 1)
+            for key, cv in self.cvs.items():
+                cv.delete("all")
+                for y, row in enumerate(t[key]):
+                    for x, v in enumerate(row):
+                        cv.create_rectangle(x * self.CW, y * self.CH, (x + 1) * self.CW,
+                                            (y + 1) * self.CH, fill=hexrgb(pal[int(v)]),
+                                            outline="#303030" if v == "0" else "")
+                cv.create_line(4 * self.CW, 0, 4 * self.CW, 16 * self.CH, fill="#ff8000")
+                cv.create_line(0, 8 * self.CH, 8 * self.CW, 8 * self.CH, fill="#ff8000")
+            for v, sw in enumerate(self.pen_sw):
+                sw.config(bg=hexrgb(pal[v]))
+        else:
+            self.sprite_frame.pack(anchor="w")
+            self.sprite_cv.delete("all")
+            self.sprite_imgs = []
+            for pol in (0, 1):
+                img = ImageTk.PhotoImage(sprite_image(ld.TURRET_SPRITES[t["sprite"]], pol,
+                                                      self.ed.theme.get(), 4))
+                self.sprite_imgs.append(img)
+                self.sprite_cv.create_image(4 + pol * 100, 4, image=img, anchor="nw")
+
+    def build_form(self):
+        for w in self.form.winfo_children():
+            w.destroy()
+        t = self.tt()
+        if not t:
+            ttk.Label(self.form, text="Nessuna torretta: creane una.").grid(row=0, column=0)
+            return
+        rows = [("tipo", "kind", ["char", "sprite"]), ("vita (colpi)", "hp", None),
+                ("sparo", "fire", list(FIRE_LABELS)), ("ogni (frame)", "rate", None),
+                ("punti", "points", None)]
+        if t["kind"] == "sprite":
+            rows.append(("disegno", "sprite", list(ld.TURRET_SPRITES)))
+        for r, (label, key, choices) in enumerate(rows):
+            ttk.Label(self.form, text=label).grid(row=r, column=0, sticky="w", pady=1)
+            if choices:
+                cb = ttk.Combobox(self.form, state="readonly", width=16,
+                                  values=[FIRE_LABELS.get(c, c) for c in choices])
+                cb.set(FIRE_LABELS.get(t[key], t[key]))
+                cb.bind("<<ComboboxSelected>>",
+                        lambda e, k=key, cb=cb, ch=choices: self.set(k, ch[cb.current()]))
+                cb.grid(row=r, column=1, sticky="we")
+            else:
+                var = tk.StringVar(value=str(t[key]))
+                sp = ttk.Spinbox(self.form, from_=1, to=255 if key != "points" else 99,
+                                 textvariable=var, width=16,
+                                 command=lambda k=key, v=var: self.set_num(k, v))
+                sp.bind("<Return>", lambda e, k=key, v=var: self.set_num(k, v))
+                sp.bind("<FocusOut>", lambda e, k=key, v=var: self.set_num(k, v))
+                sp.grid(row=r, column=1, sticky="we")
+        used = [s["name"] for s in self.ed.project["sections"]
+                if any(tu["type"] == t["name"] for tu in s.get("turrets", []))]
+        ttk.Label(self.form, foreground="#555", wraplength=240, justify="left",
+                  text=f"Il colore opposto al tuo raddoppia il danno.\n"
+                       f"Usata in: {', '.join(used) or 'nessuna sezione'}").grid(
+            row=len(rows), column=0, columnspan=2, sticky="w", pady=8)
+
+    def set(self, key, v):
+        t = self.tt()
+        if t[key] == v:
+            return
+        self.ed.push_undo()
+        t[key] = v
+        self.ed.changed(tiles=True)
+        self.reload()
+
+    def set_num(self, key, var):
+        try:
+            v = int(var.get())
+        except ValueError:
+            self.bell()
+            self.build_form()
+            return
+        v = max(1 if key != "points" else 0, min(255 if key != "points" else 99, v))
+        self.set(key, v)
+
+    def paint(self, e, key, v):
+        t = self.tt()
+        if not t or t["kind"] != "char":
+            return
+        x, y = e.x // self.CW, e.y // self.CH
+        if not (0 <= x < 8 and 0 <= y < 16) or t[key][y][x] == str(v):
+            return
+        if not self.stroke:
+            self.ed.push_undo()
+            self.stroke = True
+        row = list(t[key][y])
+        row[x] = str(v)
+        t[key][y] = "".join(row)
+        self.ed.changed(tiles=True)
+        self.refresh()
+
+    def end_stroke(self, e):
+        self.stroke = False
+
+    def copy_wreck(self):
+        t = self.tt()
+        if t:
+            self.ed.push_undo()
+            t["wreck"] = list(t["intact"])
+            self.ed.changed(tiles=True)
+            self.refresh()
+
+    def names(self):
+        return {t["name"] for t in self.types()}
+
+    def new(self, kind):
+        name = ask_name(self, "Nuova torretta", unique("turret", self.names()), self.names())
+        if name:
+            self.ed.push_undo()
+            self.ed.project.setdefault("turrets", []).append(ld.new_turret(name, kind))
+            self.sel = len(self.types()) - 1
+            self.ed.changed(tiles=True)
+            self.reload()
+
+    def dup(self):
+        t = self.tt()
+        if not t:
+            return
+        name = ask_name(self, "Duplica torretta", unique(t["name"], self.names()), self.names())
+        if name:
+            self.ed.push_undo()
+            self.types().insert(self.sel + 1, dict(json.loads(json.dumps(t)), name=name))
+            self.sel += 1
+            self.ed.changed(tiles=True)
+            self.reload()
+
+    def rename(self):
+        t = self.tt()
+        if not t:
+            return
+        old = t["name"]
+        name = ask_name(self, "Rinomina torretta", old, self.names() - {old})
+        if name and name != old:
+            self.ed.push_undo()
+            t["name"] = name
+            for s in self.ed.project["sections"]:
+                for tu in s.get("turrets", []):
+                    if tu["type"] == old:
+                        tu["type"] = name
+            self.ed.changed(tiles=True)
+            self.reload()
+
+    def delete(self):
+        t = self.tt()
+        if not t:
+            return
+        n = sum(1 for s in self.ed.project["sections"] for tu in s.get("turrets", [])
+                if tu["type"] == t["name"])
+        msg = f"Eliminare la torretta '{t['name']}'?"
+        if n:
+            msg += f"\nVengono tolte anche le {n} messe nelle sezioni."
+        if not messagebox.askyesno("Elimina torretta", msg):
+            return
+        self.ed.push_undo()
+        for s in self.ed.project["sections"]:
+            s["turrets"] = [tu for tu in s.get("turrets", []) if tu["type"] != t["name"]]
+        del self.types()[self.sel]
+        self.ed.changed(tiles=True)
+        self.reload()
+
+
+# =========================================================================
 class SectionsTab(ttk.Frame):
     SC = 2                              # a super tile: 64 x 64 on screen
 
@@ -553,7 +822,11 @@ class SectionsTab(ttk.Frame):
         self.sel = 0
         self.row = 0
         self.brush = "empty"
+        self.tur_brush = None
+        self.mode = tk.StringVar(value="tile")
+        self.pol = tk.StringVar(value="LIGHT")
         self.stroke = False
+        self.imgs = {}
 
         left = ttk.Frame(self)
         left.pack(side="left", fill="y")
@@ -564,7 +837,19 @@ class SectionsTab(ttk.Frame):
         for txt, cmd in (("Nuova", self.new), ("Duplica", self.dup), ("Rinomina", self.rename),
                          ("Elimina", self.delete)):
             ttk.Button(left, text=txt, command=cmd).pack(fill="x")
-        ttk.Label(left, text="Riga selezionata").pack(anchor="w", pady=(12, 0))
+        mf = ttk.Frame(left)
+        mf.pack(fill="x", pady=(8, 0))
+        ttk.Label(mf, text="Metti:").pack(side="left")
+        ttk.Radiobutton(mf, text="tile", variable=self.mode, value="tile",
+                        command=self.refresh).pack(side="left")
+        ttk.Radiobutton(mf, text="torrette", variable=self.mode, value="turret",
+                        command=self.refresh).pack(side="left")
+        pf = ttk.Frame(left)
+        pf.pack(fill="x")
+        ttk.Label(pf, text="colore:").pack(side="left")
+        ttk.Radiobutton(pf, text="chiaro", variable=self.pol, value="LIGHT").pack(side="left")
+        ttk.Radiobutton(pf, text="scuro", variable=self.pol, value="DARK").pack(side="left")
+        ttk.Label(left, text="Riga selezionata").pack(anchor="w", pady=(8, 0))
         for txt, cmd in (("Inserisci sopra", lambda: self.insert(0)),
                          ("Inserisci sotto", lambda: self.insert(1)),
                          ("Duplica riga", self.dup_row), ("Elimina riga", self.del_row),
@@ -574,9 +859,8 @@ class SectionsTab(ttk.Frame):
             ttk.Button(left, text=txt, command=cmd).pack(fill="x")
         self.info = ttk.Label(left, text="", wraplength=170)
         self.info.pack(anchor="w", pady=6)
-        ttk.Label(left, text="Sinistro: metti il tile\nDestro: prendi il tile\n"
-                             "Clic sul margine: scegli la riga\nLa mappa entra dall'alto:\n"
-                             "la riga in basso arriva per prima.",
+        ttk.Label(left, text="Sinistro: metti (tile o torretta)\nDestro: prendi il tile /\n"
+                             "togli la torretta\nLa riga in basso arriva per prima.",
                   foreground="#555").pack(anchor="w")
 
         mid = ttk.Frame(self, padding=(10, 0))
@@ -588,7 +872,7 @@ class SectionsTab(ttk.Frame):
         self.cv.pack(side="left", fill="y")
         sb.pack(side="left", fill="y")
         self.cv.bind("<Button-1>", self.click)
-        self.cv.bind("<B1-Motion>", self.click)
+        self.cv.bind("<B1-Motion>", lambda e: self.mode.get() == "tile" and self.click(e))
         self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "stroke", False))
         self.cv.bind("<Button-3>", self.pick)
         self.cv.bind("<Button-4>", lambda e: self.cv.yview_scroll(-2, "units"))
@@ -650,14 +934,46 @@ class SectionsTab(ttk.Frame):
                                      anchor="nw")
         self.cv.create_rectangle(23, self.row * size, 24 + 4 * size, (self.row + 1) * size,
                                  outline="#ff8000")
+        self.draw_turrets(s)
         self.cv.configure(scrollregion=(0, 0, 24 + 4 * size, len(s["rows"]) * size))
         fr = ld.section_frames(len(s["rows"]))
         self.info.config(text=f"{len(s['rows'])} righe di tile = {len(s['rows']) * 4} di "
                               f"caratteri.\nScorre per {fr} frame ({fr / 50:.1f} s), "
                               f"uscita compresa.")
 
+    def turret_img(self, tt, pol, colour):
+        key = (tt["name"], pol, colour, self.ed.theme.get(), json.dumps(tt))
+        if key not in self.imgs:
+            if tt["kind"] == "char":
+                im = ld.render_turret(tt["intact"], self.ed.theme.get(), colour, self.SC)
+            else:
+                im = sprite_image(ld.TURRET_SPRITES[tt["sprite"]], pol, self.ed.theme.get(),
+                                  self.SC)
+            self.imgs[key] = ImageTk.PhotoImage(im)
+        return self.imgs[key]
+
+    def draw_turrets(self, s):
+        types = {t["name"]: t for t in self.ed.project.get("turrets", [])}
+        c = 8 * self.SC                                 # a character
+        for tu in s.get("turrets", []):
+            tt = types.get(tu["type"])
+            if not tt:
+                continue
+            x, y = 24 + tu["col"] * c, tu["row"] * c
+            pol = 1 if tu.get("pol") == "DARK" else 0
+            base = self.ed.tile_by_name(s["rows"][min(len(s["rows"]) - 1, tu["row"] // 4)]
+                                        [min(3, tu["col"] // 4)])
+            self.cv.create_image(x, y, image=self.turret_img(tt, pol, base["colour"]),
+                                 anchor="nw")
+            w, h = ld.turret_size(tt["kind"])
+            if self.mode.get() == "turret":
+                self.cv.create_rectangle(x, y, x + w * c, y + h * c,
+                                         outline="#e04040" if pol else "#ffffff", dash=(3, 2))
+
     def draw_palette(self):
         self.pal.delete("all")
+        if self.mode.get() == "turret":
+            return self.draw_tur_palette()
         size = 32 * self.SC
         w = max(1, self.pal.winfo_width())
         cols = max(1, (w - 8) // (size + 8))
@@ -673,7 +989,36 @@ class SectionsTab(ttk.Frame):
                                  font=("TkDefaultFont", 8))
         self.pal_cols = cols
 
+    def draw_tur_palette(self):
+        self.pal_tur = []
+        types = self.ed.project.get("turrets", [])
+        if not types:
+            self.pal.create_text(8, 8, anchor="nw", fill="white",
+                                 text="Nessuna torretta: creale nella scheda Torrette.")
+            return
+        if self.tur_brush not in {t["name"] for t in types}:
+            self.tur_brush = types[0]["name"]
+        x = y = 6
+        for t in types:
+            img = self.turret_img(t, 0, 1)
+            self.pal.create_image(x, y, image=img, anchor="nw")
+            fire = FIRE_LABELS[t["fire"]]
+            self.pal.create_text(x + 60, y + 4, anchor="nw", fill="white",
+                                 text=f"{t['name']}  ({'caratteri' if t['kind'] == 'char' else 'sprite'})\n"
+                                      f"vita {t['hp']}, {fire}, {t['points']} punti")
+            if t["name"] == self.tur_brush:
+                self.pal.create_rectangle(x - 3, y - 3, x + 260, y + 50, outline="#ff8000",
+                                          width=2)
+            self.pal_tur.append((y, y + 50, t["name"]))
+            y += 60
+
     def pal_click(self, e):
+        if self.mode.get() == "turret":
+            for y1, y2, name in getattr(self, "pal_tur", []):
+                if y1 <= e.y <= y2:
+                    self.tur_brush = name
+                    self.draw_palette()
+            return
         size = 32 * self.SC
         c = (e.x - 4) // (size + 8)
         r = (e.y - 4) // (size + 22)
@@ -691,7 +1036,51 @@ class SectionsTab(ttk.Frame):
             return None
         return x, y
 
+    def cell_at(self, e):
+        c = 8 * self.SC
+        s = self.section()
+        if not s or e.x < 24:
+            return None
+        col, row = (e.x - 24) // c, int(self.cv.canvasy(e.y)) // c
+        if 0 <= col < 16 and 0 <= row < len(s["rows"]) * 4:
+            return col, row
+        return None
+
+    def turret_under(self, col, row):
+        types = {t["name"]: t for t in self.ed.project.get("turrets", [])}
+        for tu in self.section().get("turrets", []):
+            tt = types.get(tu["type"])
+            w, h = ld.turret_size(tt["kind"]) if tt else (1, 1)
+            if tu["col"] <= col < tu["col"] + w and tu["row"] <= row < tu["row"] + h:
+                return tu
+        return None
+
+    def place_turret(self, e):
+        p = self.cell_at(e)
+        types = {t["name"]: t for t in self.ed.project.get("turrets", [])}
+        tt = types.get(self.tur_brush)
+        if not p or not tt:
+            return
+        s = self.section()
+        w, h = ld.turret_size(tt["kind"])
+        col = min(p[0], 16 - w)
+        row = min(p[1], len(s["rows"]) * 4 - h)
+        if row < 0:
+            return
+        self.ed.push_undo()
+        turrets = s.setdefault("turrets", [])
+        for tu in list(turrets):                        # what it covers goes
+            tw, th = ld.turret_size(types[tu["type"]]["kind"]) if tu["type"] in types else (1, 1)
+            if tu["col"] < col + w and col < tu["col"] + tw and tu["row"] < row + h \
+                    and row < tu["row"] + th:
+                turrets.remove(tu)
+        turrets.append({"type": tt["name"], "col": col, "row": row, "pol": self.pol.get()})
+        self.ed.changed(tiles=True)
+        self.draw_map()
+
     def click(self, e):
+        if self.mode.get() == "turret":
+            return self.place_turret(e)
         p = self.at(e)
         if not p:
             return
@@ -707,31 +1096,47 @@ class SectionsTab(ttk.Frame):
         self.draw_map()
 
     def pick(self, e):
+        if self.mode.get() == "turret":
+            c = self.cell_at(e)
+            tu = c and self.turret_under(*c)
+            if tu:
+                self.ed.push_undo()
+                self.section()["turrets"].remove(tu)
+                self.ed.changed(tiles=True)
+                self.draw_map()
+            return
         p = self.at(e)
         if p and 0 <= p[0] < 4:
             self.brush = self.section()["rows"][p[1]][p[0]]
             self.draw_palette()
 
     def edit_rows(self, f):
+        """f works on [tiles, turrets of the row (row relative to it)] items,
+        so that the turrets go with their row"""
         s = self.section()
         if not s:
             return
         self.ed.push_undo()
-        f(s["rows"])
-        if not s["rows"]:
-            s["rows"].append(["empty"] * 4)
-        self.ed.changed()
+        tur = s.get("turrets", [])
+        packed = [[list(r), [dict(t, row=t["row"] - 4 * i) for t in tur if t["row"] // 4 == i]]
+                  for i, r in enumerate(s["rows"])]
+        f(packed)
+        if not packed:
+            packed.append([["empty"] * 4, []])
+        s["rows"] = [p[0] for p in packed]
+        s["turrets"] = [dict(t, row=t["row"] + 4 * i) for i, p in enumerate(packed) for t in p[1]]
+        self.ed.changed(tiles=True)
         self.reload()
 
     def insert(self, below):
         def f(rows):
-            rows.insert(self.row + below, ["empty"] * 4)
+            rows.insert(self.row + below, [["empty"] * 4, []])
             self.row += below
         self.edit_rows(f)
 
     def dup_row(self):
         def f(rows):
-            rows.insert(self.row + 1, list(rows[self.row]))
+            rows.insert(self.row + 1, json.loads(json.dumps(rows[self.row])))
             self.row += 1
         self.edit_rows(f)
 
@@ -752,6 +1157,7 @@ class SectionsTab(ttk.Frame):
     def mirror_row(self):
         """reverse the row; tiles named *_l / *_r swap with their twin"""
         names = {t["name"] for t in self.ed.project["tiles"]}
+        types = {t["name"]: t for t in self.ed.project.get("turrets", [])}
 
         def twin(n):
             for a, b in (("_l", "_r"), ("_r", "_l")):
@@ -760,7 +1166,11 @@ class SectionsTab(ttk.Frame):
             return n
 
         def f(rows):
-            rows[self.row] = [twin(n) for n in rows[self.row][::-1]]
+            tiles, tur = rows[self.row]
+            for t in tur:
+                w = ld.turret_size(types[t["type"]]["kind"])[0] if t["type"] in types else 1
+                t["col"] = 16 - w - t["col"]
+            rows[self.row] = [[twin(n) for n in tiles[::-1]], tur]
         self.edit_rows(f)
 
     def names(self):
@@ -782,8 +1192,7 @@ class SectionsTab(ttk.Frame):
         name = ask_name(self, "Duplica sezione", unique(s["name"], self.names()), self.names())
         if name:
             self.ed.push_undo()
-            self.sections().insert(self.sel + 1, {"name": name,
-                                                  "rows": [list(r) for r in s["rows"]]})
+            self.sections().insert(self.sel + 1, json.loads(json.dumps(dict(s, name=name))))
             self.sel += 1
             self.ed.changed()
             self.reload()
@@ -833,7 +1242,7 @@ class SectionsTab(ttk.Frame):
 # section, which scrolls half a pixel a frame, shows at its true shape.
 
 SPRITES = os.path.join(ld.ROOT, "sprites_hires.bin")
-MODEL_FRAME = {1: 7, 4: 9, 5: 11, 6: 13, 7: 7, 8: 9, 9: 9}     # F_* - SPR_BASE
+MODEL_FRAME = {1: 7, 4: 9, 5: 11, 6: 13, 7: 7, 8: 9, 9: 9, 10: 23, 15: 25}  # F_* - SPR_BASE
 POL_TM = (1, 2)                         # pol_cols: light white, dark red
 X0 = 64                                 # the playfield's left edge on the canvas
 TOP = 30
@@ -1335,6 +1744,16 @@ class LevelsTab(ttk.Frame):
             try:
                 img = self.section_img(ev["section"])
                 c.create_image(X0, self.Y(s0), image=img, anchor="sw", tags=(tag, "ev"))
+                top = self.Y(s0) - img.height()
+                sec = next(x for x in self.ed.project["sections"] if x["name"] == ev["section"])
+                types = {t["name"]: t for t in self.ed.project.get("turrets", [])}
+                for tu in sec.get("turrets", []):     # sprite turrets on the map
+                    tt = types.get(tu["type"])
+                    if tt and tt["kind"] == "sprite":
+                        c.create_image(X0 + tu["col"] * 16 * z, top + tu["row"] * 16 * z,
+                                       image=self.sprite(ld.TURRET_SPRITES[tt["sprite"]],
+                                                         1 if tu.get("pol") == "DARK" else 0),
+                                       anchor="nw", tags=(tag, "ev"))
             except StopIteration:
                 pass
             c.create_rectangle(x, self.Y(s2), x + 6, self.Y(s0), fill="#3a8ee6", outline="",

@@ -182,6 +182,7 @@ sprupdateflag:
 #import "chars.asm"
 #import "theme.asm"
 #import "scroll.asm"
+#import "turrets.asm"
 #import "hof.asm"
 
 vblank: {
@@ -465,6 +466,7 @@ flashdone:
 	jsr stars_update
 	jsr bullets_update
 	jsr ebullets_update
+	jsr turrets_update               // the map's turrets
 	jsr scroll_update
 	jsr draw_power
 	jsr scroll_sync                 // playfield: the move in the lower border

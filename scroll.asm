@@ -54,6 +54,7 @@ scroll_reset_play: {
 	sta sc_on
 	sta sc_coarse
 	sta sc_next
+	jsr turrets_reset
 	lda #3
 	sta yfine
 	ora d011_base
@@ -168,6 +169,7 @@ scroll_start: {
 	rts
 load:
 	tay
+	jsr turrets_section
 	lda section_lo,y                // last row: lo + (rows-1)*4
 	sta sc_lo
 	lda section_hi,y
@@ -301,6 +303,7 @@ tile:
 	tax
 	cpx #16
 	bne tile
+	jsr turrets_row                 // turrets with their top in this row
 	dec sc_rows
 	dec sc_k                        // next row of the super tile, upwards
 	bpl star
@@ -337,6 +340,7 @@ now:
 	sta d011f
 	sta $d011
 	jsr shift_rows
+	jsr turrets_shift
 	lda #0
 	sta sc_coarse
 	ldx #24                         // the stars follow
