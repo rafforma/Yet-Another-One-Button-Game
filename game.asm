@@ -438,7 +438,9 @@ mainloop:
 not_over:
 	lda stage_done                  // waves finished: the next level follows
 	beq play                        // straight away, but not while a boss lives
-	lda boss_hp
+	lda boss_hp                     // nor while the map scrolls (its characters
+	bne play                        // change)
+	lda sc_on
 	bne play
 	jsr next_stage
 play:
@@ -605,6 +607,8 @@ game_reset: {
 	lda #$ff
 	sta chain_pol
 	jsr set_difficulty
+	ldx level_idx                   // the level's characters
+	jsr level_load
 	jsr start_timeline
 	jsr fast_forward                // (test flag :starttime=T)
 	
@@ -648,6 +652,8 @@ next_stage: {
 	lda #0
 	sta level_idx
 !:
+	tax                             // the level's characters
+	jsr level_load
 	jmp start_timeline
 }
 
@@ -2397,4 +2403,7 @@ backdrop:
 
 *=backdrop+1025 virtual
 
+.pc = $9000 "Level data"               // what level_load copies (CPU only: the
+#import "level_far.asm"                 // VIC sees the character ROM here)
+.assert "level data under $a000", * <= $a000, true
 #import "scroll_move.asm"

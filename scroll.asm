@@ -105,52 +105,73 @@ row:
 }
 pc_v:	.byte 0
 
-// copy the tile characters into the charset
-tiles_init: {
-	ldx #0
+/*
+	LEVEL CHARACTERS: every level has the free codes ($40-$af) for itself,
+	only the tiles, turrets and blocks of its sections (tools/leveldata.py).
+	X = level: copy its records (source, destination, length; 0 at the
+	end): the characters, its super tiles' codes (st_chars), the wrecks
+	(tt_wreck) and blocks (bk_info); then the tiles' multicolour copies.
+	Only while no section is on the screen (next_stage waits).
+*/
+level_load: {
+	lda level_load_lo,x
+	sta zp_src
+	lda level_load_hi,x
+	sta zp_src+1
+rec:
+	ldy #0
+	lda (zp_src),y
+	sta zp_ss
+	iny
+	lda (zp_src),y
+	sta zp_ss+1
+	ora zp_ss
+	beq done
+	iny
+	lda (zp_src),y
+	sta zp_sd
+	iny
+	lda (zp_src),y
+	sta zp_sd+1
+	iny
+	lda (zp_src),y
+	sta ll_n
+	iny
+	lda (zp_src),y
+	tax                             // whole pages
+	ldy #0
+	cpx #0
+	beq part
+page:
+	lda (zp_ss),y
+	sta (zp_sd),y
+	iny
+	bne page
+	inc zp_ss+1
+	inc zp_sd+1
+	dex
+	bne page
+part:
+	ldx ll_n
+	beq next
+!:
+	lda (zp_ss),y
+	sta (zp_sd),y
+	iny
+	dex
+	bne !-
 next:
-	lda tile_char_codes,x           // destination = CHARSET + code*8
-	sta ti_dst
-	lda #0
-	asl ti_dst
-	rol
-	asl ti_dst
-	rol
-	asl ti_dst
-	rol
+	lda zp_src
 	clc
-	adc #>CHARSET
-	sta ti_dst+1
-	txa                             // source = tile_char_data + x*8
-	sta ti_src
-	lda #0
-	asl ti_src
-	rol
-	asl ti_src
-	rol
-	asl ti_src
-	rol
-	clc
-	adc #>tile_char_data
-	sta ti_src+1
-	lda ti_src
-	clc
-	adc #<tile_char_data
-	sta ti_src
-	bcc !+
-	inc ti_src+1
-!:
-	ldy #7
-!:
-	lda ti_src:$ffff,y
-	sta ti_dst:$ffff,y
-	dey
-	bpl !-
-	inx
-	cpx #TILE_CHARS
-	bne next
-	rts
+	adc #6
+	sta zp_src
+	bcc rec
+	inc zp_src+1
+	jmp rec
+done:
+	jmp tiles_mc
 }
+ll_n:	.byte 0
 
 /*
 	A = section: start scrolling it into view. While the rows of another

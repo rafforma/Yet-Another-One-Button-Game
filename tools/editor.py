@@ -123,9 +123,18 @@ class Editor(tk.Tk):
         return self.nametowidget(self.nb.select())
 
     def update_status(self):
-        n = ld.count_chars(self.project["tiles"], self.project)
+        counts = [c for _, c in ld.char_counts(self.project)]
         errs = ld.check(self.project)
-        txt = f"caratteri {n}/{len(ld.FREE)}"
+        full = max(range(len(counts)), key=lambda i: -1 if counts[i] is None else counts[i],
+                   default=None)
+        if full is None:
+            txt = "nessun livello"
+        else:
+            bad = [i for i, c in enumerate(counts) if c is None]
+            i = bad[0] if bad else full
+            txt = (f"caratteri: livello {i + 1} " +
+                   (f"oltre {len(ld.FREE)}" if bad else f"{counts[i]}/{len(ld.FREE)}") +
+                   " (il più pieno; ogni livello ha i suoi)")
         if errs:
             txt += "   ⚠ " + errs[0]
         if self.dirty():

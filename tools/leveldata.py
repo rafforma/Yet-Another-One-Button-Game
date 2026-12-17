@@ -33,10 +33,13 @@ PROJECT
 	          type (see EVENT_TYPES) and its parameters.
 
 OUTPUT
-	tiles.asm       the characters (shared: a character used twice is
-	                stored once; empty = CH_BG, the backdrop), super
-	                tiles, sections, turrets, the backdrop (BG_SPEED and
-	                its 16 copies, shifted down 0-15 pixels)
+	tiles.asm       super tiles, sections, turrets, the backdrop (BG_SPEED
+	                and its 16 copies, shifted down 0-15 pixels), and for
+	                every level what level_load copies: its own characters
+	                (only those of its sections; a character used twice is
+	                stored once; empty = CH_BG, the backdrop), the codes of
+	                its super tiles, wrecks and blocks
+	level_far.asm   that data, as much as fits at $9000-$9fff
 	level_data.asm  level_N_data blocks with calls to the wave macros of
 	                levels.asm, NUM_LEVELS and the level tables
 
@@ -281,10 +284,9 @@ def check(project):
     if len(b["pixels"]) != BG_H or any(len(r) != BG_W or set(r) - set("0123") for r in b["pixels"]) \
             or not 0 <= int(b["speed"]) <= 255:
         errs.append(f"backdrop: {BG_H} rows of {BG_W} digits 0-3, speed 0-255")
-    try:
-        pack_chars(project["tiles"], turret_chars(project))
-    except ValueError as e:
-        errs.append(str(e))
+    for n, (name, c) in enumerate(char_counts(project), 1):
+        if c is None:
+            errs.append(f"level {n}: too many characters ({len(FREE)} free)")
     tnames = [t["name"] for t in project.get("turrets", [])]
     if len(set(tnames)) != len(tnames):
         errs.append("two turret types with the same name")
@@ -355,13 +357,19 @@ def event_asm(ev):
     raise ValueError(k)
 
 
-def tiles_asm(project):
+def level_sections(level):
+    """names of the sections a level scrolls (its events and its short ones)"""
+    return {e["section"] for e in level["events"] + level.get("short", []) if e["type"] == "section"}
+
+
+def super_tiles(project):
+    """the super tiles: the project's, then those with char turrets or blocks
+    stamped on them. (list of (base tile name, stamps {cell: data or key}),
+    rows of every section as super tile indices)"""
     tiles = project["tiles"]
-    chars, st, codes = pack_chars(tiles, turret_chars(project))
     idx = {t["name"]: i for i, t in enumerate(tiles)}
-    tiles = list(tiles)
-    st = list(st)
-    derived = {}                        # (tile, stamps) -> index: tiles with char turrets
+    supers = [(t["name"], {}) for t in tiles]
+    derived = {}
     sec_rows = []
     for s in project["sections"]:
         stamps = section_stamps(project, s)
@@ -375,29 +383,72 @@ def tiles_asm(project):
                     continue
                 key = (n, tuple(sorted(cells.items())))
                 if key not in derived:
-                    base = st[idx[n]]
-                    derived[key] = len(tiles)
-                    tiles.append({"name": f"{n}+turret", "colour": tiles[idx[n]]["colour"]})
-                    st.append([codes[cells[k]] if k in cells else base[k] for k in range(16)])
+                    derived[key] = len(supers)
+                    supers.append((n, dict(cells)))
                 row.append(derived[key])
             rows.append(row)
         sec_rows.append(rows)
-    if len(tiles) > 256:
+    return supers, sec_rows
+
+
+def level_charset(project, level, supers, sec_rows):
+    """the characters of one level: (chars [(code, data)], {super tile: 16
+    codes}, codes). Only what its sections show: every level has all the
+    free codes for itself. ValueError if they do not fit."""
+    tiles = {t["name"]: t for t in project["tiles"]}
+    used = level_sections(level)
+    snames = [s["name"] for s in project["sections"]]
+    sts = {0}                                   # the empty tile, always
+    for name in used:
+        if name in snames:
+            for r in sec_rows[snames.index(name)]:
+                sts.update(r)
+    sts = sorted(sts)
+    tnames = {tu["type"] for s in project["sections"] if s["name"] in used
+              for tu in s.get("turrets", [])}
+    ttypes = [t for t in project.get("turrets", []) if t["name"] in tnames]
+    base_names = list(dict.fromkeys(supers[i][0] for i in sts))
+    chars, st, codes = pack_chars([tiles[n] for n in base_names],
+                                  turret_chars({"turrets": ttypes}))
+    base = dict(zip(base_names, st))
+    out = {}
+    for i in sts:
+        n, cells = supers[i]
+        out[i] = [codes[cells[k]] if k in cells else base[n][k] for k in range(16)]
+    return chars, out, codes
+
+
+def char_counts(project):
+    """[(level name, characters used or None if they do not fit)]"""
+    supers, sec_rows = super_tiles(project)
+    out = []
+    for lv in project["levels"]:
+        try:
+            out.append((lv.get("name", ""), len(level_charset(project, lv, supers, sec_rows)[0])))
+        except ValueError:
+            out.append((lv.get("name", ""), None))
+    return out
+
+
+LEVEL_DATA_FAR = 0x1000                 # bytes of level data at $9000 (the rest: inline)
+
+
+def tiles_asm(project):
+    supers, sec_rows = super_tiles(project)
+    tiles = project["tiles"]
+    if len(supers) > 256:
         raise ValueError("too many super tiles with turrets (256)")
+    types = project.get("turrets", [])
+    tix = {t["name"]: i for i, t in enumerate(types)}
     out = ["// generated by tools/leveldata.py from levels/project.json: do not edit",
-           f".var TILE_CHARS = {len(chars)}",
-           f".var SUPER_TILES = {len(tiles)}",
-           "tile_char_codes:",
-           "\t.byte " + ",".join(f"${c:02x}" for c, _ in chars),
-           "tile_char_data:"]
-    out += ["\t.byte " + ",".join(f"${b:02x}" for b in data) for _, data in chars]
-    out.append("st_chars:       // 16 codes per super tile, row by row")
-    for t, row in zip(tiles, st):
-        out.append("\t.byte " + ",".join(f"${c:02x}" for c in row) + f"   // {t['name']}")
-    out.append("st_ptr_lo:\t.byte " + ",".join(f"<(st_chars+{i * 16})" for i in range(len(tiles))))
-    out.append("st_ptr_hi:\t.byte " + ",".join(f">(st_chars+{i * 16})" for i in range(len(tiles))))
+           f".var SUPER_TILES = {len(supers)}",
+           "st_chars:       // 16 codes per super tile, row by row (the level's: level_load)",
+           f"\t.fill SUPER_TILES*16, $20"]
+    out.append("st_ptr_lo:\t.byte " + ",".join(f"<(st_chars+{i * 16})" for i in range(len(supers))))
+    out.append("st_ptr_hi:\t.byte " + ",".join(f">(st_chars+{i * 16})" for i in range(len(supers))))
     out.append("st_colour:      // tm index")
-    out.append("\t.byte " + ",".join(str(t["colour"]) for t in tiles))
+    colour = {t["name"]: t["colour"] for t in tiles}
+    out.append("\t.byte " + ",".join(str(colour[n]) for n, _ in supers))
     secs = project["sections"]
     for s, rows in zip(secs, sec_rows):
         out.append(f"section_{s['name']}:   // top to bottom")
@@ -410,15 +461,80 @@ def tiles_asm(project):
         out += ["section_lo:", "section_hi:", "section_rows:"]
     for i, s in enumerate(secs):
         out.append(f".var SECTION_{s['name'].upper()} = {i}")
-    out += turrets_asm(project, codes)
+    out += turrets_asm(project)
+
+    # every level: what level_load copies (src, dst, length), its data
+    blobs = {}                                  # bytes -> label: levels that share it
+    lv_records = []
+    for n, lv in enumerate(project["levels"], 1):
+        try:
+            chars, st, codes = level_charset(project, lv, supers, sec_rows)
+        except ValueError as e:
+            raise ValueError(f"level {n}: {e}")
+        cs = bytearray()
+        for code, data in chars:                # codes from $40 up, $a0 kept
+            while 0x40 + len(cs) // 8 < code:
+                cs += bytes([0xff] * 8)         # (only $a0: the reversed space)
+            cs += data
+        wreck = bytearray()
+        for t in types:
+            wreck += bytes(codes.get(d, CH_BG) for d in turret_cells(t["wreck"])) \
+                if t["kind"] in CHAR_KINDS else bytes([CH_BG] * 4)
+        info = bytearray([255] * len(FREE_RANGE))
+        for i, t in enumerate(types):
+            if t["kind"] == "block" and ("block", t["name"], 0) in codes:
+                for k in range(4):
+                    info[codes[("block", t["name"], k)] - FREE_RANGE[0]] = i * 4 + k
+        recs = []
+        for data, dst in ((bytes(cs), "bank+$2000+$40*8"), (bytes(wreck), "tt_wreck"),
+                          (bytes(info), "bk_info")):
+            if data:
+                recs.append((data, dst))
+        runs = []                               # super tiles: runs of indices
+        for i in sorted(st):
+            if runs and runs[-1][0] + len(runs[-1][1]) == i:
+                runs[-1][1].append(st[i])
+            else:
+                runs.append((i, [st[i]]))
+        for i, rows in runs:
+            recs.append((bytes(c for r in rows for c in r), f"st_chars+{i * 16}"))
+        lrec = []
+        for data, dst in recs:
+            if data not in blobs:
+                blobs[data] = f"ld_{len(blobs)}"
+            lrec.append((blobs[data], dst, len(data)))
+        lv_records.append(lrec)
+    out.append("// what level_load copies for every level: source, destination, length")
+    for n, lrec in enumerate(lv_records, 1):
+        out.append(f"level_{n}_load:")
+        for src, dst, ln in lrec:
+            out.append(f"\t.word {src}, {dst}, {ln}")
+        out.append("\t.word 0")
+    n = len(lv_records)
+    out.append("level_load_lo:\t.byte " + ",".join(f"<level_{i}_load" for i in range(1, n + 1)))
+    out.append("level_load_hi:\t.byte " + ",".join(f">level_{i}_load" for i in range(1, n + 1)))
+    far, near, used = [], [], 0                 # the data: at $9000 while it fits
+    for data, label in blobs.items():
+        lines = [f"{label}:"] + ["\t.byte " + ",".join(f"${b:02x}" for b in data[i:i + 16])
+                                 for i in range(0, len(data), 16)]
+        if used + len(data) <= LEVEL_DATA_FAR:
+            far += lines
+            used += len(data)
+        else:
+            near += lines
+    out += near
+    far = ["// generated by tools/leveldata.py: level data that level_load copies,",
+           f"// imported at $9000 by game.asm ({used} bytes)"] + far
+
     b = backdrop(project)
     out.append(f".var BG_SPEED = {int(b['speed'])}      // backdrop: 256ths of a pixel a frame")
     out.append("bg_copies:      // byte j of the 4 characters: its 16 copies (shifted down 0..15)")
     out += ["\t.byte " + ",".join(f"${v:02x}" for v in col) for col in backdrop_copies(b["pixels"])]
-    return "\n".join(out) + "\n", len(chars)
+    return ("\n".join(out) + "\n", "\n".join(far) + "\n",
+            max([c for _, c in char_counts(project) if c] or [0]))
 
 
-def turrets_asm(project, codes):
+def turrets_asm(project):
     """turret types (tt_*) and the turrets of every section (turrets.asm)"""
     types = project.get("turrets", [])
     tix = {t["name"]: i for i, t in enumerate(types)}
@@ -432,18 +548,10 @@ def turrets_asm(project, codes):
     table("tt_fire", [TURRET_FIRE.index(t["fire"]) for t in types])
     table("tt_rate", [max(1, min(255, int(t["rate"]))) for t in types])
     table("tt_points", [f"${int(t['points']) % 100:02d}" for t in types])
-    wreck = []
-    for t in types:
-        wreck += [f"${codes[d]:02x}" for d in turret_cells(t["wreck"])] if t["kind"] in CHAR_KINDS \
-            else ["$20"] * 4
-    table("tt_wreck", wreck)
-    info = [255] * len(FREE_RANGE)              # codes $40-$af: block type * 4 + corner
-    for i, t in enumerate(types):
-        if t["kind"] == "block":
-            for k in range(4):
-                info[codes[("block", t["name"], k)] - FREE_RANGE[0]] = i * 4 + k
-    out.append("bk_info:        // codes $40-$af: block type * 4 + corner ($ff: no block)")
-    out += ["\t.byte " + ",".join(str(v) for v in info[i:i + 16]) for i in range(0, len(info), 16)]
+    out.append("tt_wreck:       // 4 codes per type (the level's: level_load)")
+    out.append(f"\t.fill {max(1, 4 * len(types))}, {CH_BG}")
+    out.append("bk_info:        // codes $40-$af: block type * 4 + corner, $ff (the level's)")
+    out.append(f"\t.fill {len(FREE_RANGE)}, $ff")
     out.append("// turrets of each section: row (character rows left when its top row is")
     out.append("// read, see next_row), column, type, polarity; 0 at the end")
     for s in project["sections"]:
@@ -512,8 +620,9 @@ def generate(project):
     errs = check(project)
     if errs:
         raise ValueError("\n".join(errs))
-    text, nchars = tiles_asm(project)
+    text, far, nchars = tiles_asm(project)
     write_if_changed(os.path.join(ROOT, "tiles.asm"), text)
+    write_if_changed(os.path.join(ROOT, "level_far.asm"), far)
     write_if_changed(os.path.join(ROOT, "level_data.asm"), levels_asm(project))
     return nchars
 

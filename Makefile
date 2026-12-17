@@ -16,7 +16,7 @@ EXO     ?= exomizer
 SRC  = game.asm
 PRG  = yaobg.prg
 VER := $(shell cat VERSION)
-DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin tiles.asm level_data.asm
+DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin tiles.asm level_data.asm level_far.asm
 OUT  = build
 
 all: $(OUT)/$(PRG)
@@ -29,7 +29,7 @@ sprites_hires.bin hud_font.asm: tools/make_sprites.py
 	python3 tools/make_sprites.py --preview
 
 # the levels, made with the editor (make editor)
-tiles.asm level_data.asm &: levels/project.json tools/leveldata.py
+tiles.asm level_data.asm level_far.asm &: levels/project.json tools/leveldata.py
 	python3 tools/leveldata.py --preview
 
 editor:

@@ -185,8 +185,6 @@ init_charset: {
 	sta CHARSET+CH_EB*8,y
 	dey
 	bpl !-
-	jsr tiles_init                  // the scrolling backgrounds
-	jsr tiles_mc
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
 	// multicolour characters: cells with colour RAM 8-15 (tiles, software
