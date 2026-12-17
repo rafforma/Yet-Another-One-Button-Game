@@ -18,6 +18,12 @@ PROJECT
 	          between shots), points (BCD as decimal digits, e.g. 20),
 	          sprite (TURRET or CORE, the sprite ones), intact and wreck
 	          (the char ones: 16 strings of 8 digits 0-3).
+	backdrop: the far background behind the map: pixels (16 strings of
+	          8 digits 0-3: 2 x 2 multicolour characters, repeated in every
+	          empty cell, also the empty ones of the tiles) and speed
+	          (256ths of a pixel a frame; the map scrolls at 128). It
+	          moves all the time, the map only when a section comes:
+	          parallax.
 	levels:   the timeline of every level. Each: name, events, short
 	          (the events of the :shortlevel test build, may be empty:
 	          then the normal ones). An event: t (frames, 50 a second),
@@ -25,7 +31,9 @@ PROJECT
 
 OUTPUT
 	tiles.asm       the characters (shared: a character used twice is
-	                stored once; empty = space), super tiles, sections
+	                stored once; empty = CH_BG, the backdrop), super
+	                tiles, sections, turrets, the backdrop (BG_SPEED and
+	                its 16 copies, shifted down 0-15 pixels)
 	level_data.asm  level_N_data blocks with calls to the wave macros of
 	                levels.asm, NUM_LEVELS and the level tables
 
@@ -150,9 +158,45 @@ def turret_chars(project):
     return out
 
 
+CH_BG = 0xE0                            # chars.asm: the backdrop, CH_BG .. CH_BG+3
+BG_W, BG_H = 8, 16                      # its size in fat pixels: 2 x 2 characters
+DEFAULT_BACKDROP = {"pixels": [         # a panel: pyramid top, lines down to its corners
+    "00000000",
+    "11111110",
+    "11111110",
+    "10111010",
+    "10111010",
+    "10010010",
+    "10010010",
+    "10010010",
+    "10101010",
+    "10101010",
+    "11000110",
+    "11000110",
+    "10000010",
+    "10000010",
+    "00000000",
+    "00000000"], "speed": 64}
+
+
+def backdrop(project):
+    b = dict(DEFAULT_BACKDROP)
+    b.update(project.get("backdrop", {}))
+    return b
+
+
+def backdrop_copies(pixels):
+    """32 lists of 16: byte j (character j // 8: top left, top right, bottom
+    left, bottom right; its row j % 8) of copy k = shifted down k pixels"""
+    def byte(row, c):
+        return sum(int(v) << (6 - 2 * i) for i, v in enumerate(row[c * 4:c * 4 + 4]))
+    return [[byte(pixels[(8 * (j // 16) + j % 8 - k) % 16], (j // 8) % 2) for k in range(16)]
+            for j in range(32)]
+
+
 def pack_chars(tiles, extra=()):
     """(chars [(code, data)], codes of every tile, codes dict) or ValueError"""
-    codes = {bytes(8): 32}
+    codes = {bytes(8): CH_BG}
     chars, st = [], []
 
     def code(data):
@@ -205,6 +249,10 @@ def check(project):
         errs.append("the first tile must be 'empty' and blank (the space between sections)")
     if len(set(names)) != len(names):
         errs.append("two tiles with the same name")
+    b = backdrop(project)
+    if len(b["pixels"]) != BG_H or any(len(r) != BG_W or set(r) - set("0123") for r in b["pixels"]) \
+            or not 0 <= int(b["speed"]) <= 255:
+        errs.append(f"backdrop: {BG_H} rows of {BG_W} digits 0-3, speed 0-255")
     try:
         pack_chars(project["tiles"], turret_chars(project))
     except ValueError as e:
@@ -335,6 +383,10 @@ def tiles_asm(project):
     for i, s in enumerate(secs):
         out.append(f".var SECTION_{s['name'].upper()} = {i}")
     out += turrets_asm(project, codes)
+    b = backdrop(project)
+    out.append(f".var BG_SPEED = {int(b['speed'])}      // backdrop: 256ths of a pixel a frame")
+    out.append("bg_copies:      // byte j of the 4 characters: its 16 copies (shifted down 0..15)")
+    out += ["\t.byte " + ",".join(f"${v:02x}" for v in col) for col in backdrop_copies(b["pixels"])]
     return "\n".join(out) + "\n", len(chars)
 
 
@@ -440,21 +492,28 @@ THEMES = [
     ("SUNSET",   [0, 1, 2, 7, 2, 7, 9, 7, 8, 9, 10, 11, 8, 13, 15, 10]),
 ]
 BG_IDX = 6
+THEME_DIM = [0, 11, 6, 0]               # theme.asm theme_dim: $d022
 
 
 def tile_palette(theme, colour):
     """RGB of the four pixel values of a tile with that accent colour"""
     tm = THEMES[theme][1]
-    return [C64[tm[BG_IDX]], C64[tm[0]], C64[tm[3]], C64[tm[colour]]]
+    return [C64[tm[BG_IDX]], C64[THEME_DIM[theme]], C64[tm[3]], C64[tm[colour]]]
 
 
-def render_tile(tile, theme, scale=1):
+def render_tile(tile, theme, scale=1, back=None):
+    """back: backdrop pixels, drawn in the blank characters (as the game does)"""
     from PIL import Image
     pal = tile_palette(theme, tile["colour"])
     im = Image.new("RGB", (TW * 2, TH))
     px = im.load()
-    for y, row in enumerate(tile["pixels"]):
+    rows = tile["pixels"]
+    blank = {(cy, cx) for cy in range(4) for cx in range(4)
+             if not any(int(c) for r in rows[cy * 8:cy * 8 + 8] for c in r[cx * 4:cx * 4 + 4])}
+    for y, row in enumerate(rows):
         for x, v in enumerate(row):
+            if back and (y // 8, x // 4) in blank:
+                v = back[y % BG_H][x % BG_W]
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
         im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)
@@ -484,7 +543,8 @@ def render_section(project, section, theme, scale=1):
     im = Image.new("RGB", (128, 32 * max(1, len(rows))))
     for y, r in enumerate(rows):
         for x, n in enumerate(r):
-            im.paste(render_tile(tiles[n], theme), (x * 32, y * 32))
+            im.paste(render_tile(tiles[n], theme, back=backdrop(project)["pixels"]),
+                     (x * 32, y * 32))
     for tu in section.get("turrets", []):
         tt = types.get(tu["type"])
         if tt and tt["kind"] == "char" and tu["row"] // 4 < len(rows):

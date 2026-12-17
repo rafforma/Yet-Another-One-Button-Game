@@ -3,7 +3,7 @@
 	- custom charset (ROM copy + our own chars) at bank+$2000
 	- player and enemy bullets are characters, not sprites: the 8 hardware
 	  sprites (x multiplexing) stay free for enemies and the boss
-	- scrolling star field, walls, power bar, short messages
+	- the backdrop (a far layer in parallax), walls, power bar, short messages
 */
 .var BG          = 6                 // blue
 .var CHARSET     = bank+$2000
@@ -12,7 +12,8 @@
 .var COL_LEFT    = 12                // first / last playfield column
 .var COL_RIGHT   = 27
 
-.var CH_STAR     = $e0               // $e0-$e7: star on pixel row 0..7
+.var CH_BG       = $e0               // $e0-$e3: the backdrop (tools/leveldata.py:
+                                    // the same); $e4-$e7 free
 .var CH_WALL_L   = $e8
 .var CH_WALL_R   = $e9
 .var CH_WARN     = $ea               // boss laser: warning line
@@ -36,10 +37,8 @@
 .var zp_col      = $fd               // $fd/$fe colour pointer
 
 custom_chars:
-	// stars
-	.for (var r=0;r<8;r++) {
-		.for (var k=0;k<8;k++) .byte (k==r) ? %00011000 : 0
-	}
+	// the backdrop (bg_phase), free
+	.fill 8*8, 0
 	// walls: yellow stripe next to the red block
 	.fill 8, %11100000
 	.fill 8, %00000111
@@ -176,7 +175,7 @@ init_charset: {
 	ldy #0
 !:
 	lda custom_chars,y
-	sta CHARSET+CH_STAR*8,y
+	sta CHARSET+CH_BG*8,y
 	iny
 	cpy #(custom_chars_end-custom_chars)
 	bne !-
@@ -191,7 +190,7 @@ init_charset: {
 	lda #$18                        // screen at +$0400, chars at +$2000
 	sta $d018
 	// multicolour characters: cells with colour RAM 8-15 (tiles, software
-	// sprites, enemy bullets); text, stars and walls stay hires
+	// sprites, enemy bullets, the backdrop); text and walls stay hires
 	lda $d016
 	ora #$10
 	sta $d016
@@ -266,109 +265,103 @@ rand8: {
 seed:	.byte $5a
 
 /*
-	STARS
+	BACKDROP: every empty cell of the playfield (and every blank character
+	of the tiles) shows the backdrop, 2 x 2 multicolour characters drawn in
+	the editor: CH_BG + half * 2 + (column & 1), half 0 = top characters.
+	A screen row r shows half (r + bg_par) & 1; every move of the playfield
+	takes the rows one down, so bg_par flips and the new top row gets the
+	other half (next_row).
+	The IRQ at the top of the frame moves the backdrop BG_SPEED / 256
+	pixels a frame, all the time, while the map moves only when a section
+	comes (128): a far layer, parallax. Its pixels are shifted down
+	bg_y - yfine + 8 * bg_par (mod 16) in the characters, so on the screen
+	the pattern is at bg_y whatever the scroll: one of the 16 copies
+	(bg_copies, tiles.asm) goes into the charset when that changes, 32 bytes.
 */
-/*
-	STARS: fixed cells, animated characters. At most one star per row
-	(star_at = column, $ff = none); the dot scrolls down inside the
-	character, so the field seems to move for ~100 cycles a
-	frame. Four characters: CH_STAR+0/1 slow (half a pixel a frame,
-	purple), CH_STAR+2/3 fast (one pixel, white), each pair half a
-	character apart. A star under a bullet comes back when it leaves;
-	every frame one row is checked too (stars_repair).
-*/
-stars_init: {
-	jsr pf_colour_init              // stars take the colour of the cell
+// the playfield empty, after clearscreen: backdrop cells, their colour RAM
+bg_init: {
+	jsr pf_colour_init
 	ldx #24
-!:
-	lda #$ff                        // about 3 rows out of 5 have a star
-	sta star_at,x
-	jsr rand8
-	cmp #154
-	bcs next
-	jsr rand8
-	and #15
+row:
+	lda scr_lo,x
+	sta zp_scr
+	lda scr_hi,x
+	sta zp_scr+1
+	txa                             // the half of this row
 	clc
-	adc #COL_LEFT
-	sta star_at,x
-	jsr rand8
-	and #3
-	sta star_kind,x
-next:
-	dex
-	.if (SCR_TOP>0) {
-		cpx #SCR_TOP                // rows above the scrolling playfield: empty
-		bcs !-
-	!:
-		lda #$ff
-		sta star_at,x
-		dex
-	}
-	bpl !-
-	ldy #4*8-1                      // the four glyphs: one dot each, at
-	lda #0                          // its own height, standing still
+	adc bg_par
+	and #1
+	asl
+	ora #CH_BG
+	ldy #COL_LEFT                   // (even: column & 1 = y & 1)
 !:
-	sta CHARSET+CH_STAR*8,y
-	dey
-	bpl !-
-	ldx #3
-!:
-	ldy st_pos,x
-	lda st_glyph,x
-	sta CHARSET+CH_STAR*8,y
+	sta (zp_scr),y
+	eor #1
+	iny
+	cpy #COL_RIGHT+1
+	bne !-
 	dex
-	bpl !-
-	ldx #24                         // all on screen now
-!:
-	stx st_rep
-	jsr stars_repair
-	ldx st_rep
-	dex
-	bpl !-
-	rts
+	bpl row
+	lda #$ff                        // the glyphs again
+	sta bg_k
+	jmp bg_phase
 }
 
-stars_update: {
-	ldx st_rep                      // one row a frame: the star back
-	dex
-	bpl !+
-	ldx #24
-!:
-	stx st_rep
-	jmp stars_repair
-}
-
-// star of row X back if its cell is empty
-stars_repair: {
-	ldy star_at,x
-	bmi out
-	txa
-	setRow()
-	ldx st_rep
-	lda (zp_scr),y
-	cmp #32
+// A = a character for the cell at column Y of a row of half bg_h:
+// the backdrop's right one if it is CH_BG. Keeps X, Y.
+bg_fix: {
+	cmp #CH_BG
 	bne out
-	jmp star_put
+	tya
+	and #1
+	ora bg_h
+	ora #CH_BG
 out:
 	rts
 }
+bg_h:	.byte 0                         // half * 2
 
-// star of row X at (zp_scr / zp_col),Y
-// (multicolour: no colour of its own, the cell's colour RAM stays as the
-// move of the playfield wants it)
-star_put: {
-	lda star_kind,x
-	ora #CH_STAR
-	sta (zp_scr),y
+// IRQ1, once a frame: the backdrop moves
+bg_tick: {
+	lda bg_fr
+	clc
+	adc #<BG_SPEED
+	sta bg_fr
+	lda bg_y
+	adc #>BG_SPEED
+	sta bg_y
+}
+// the copy for bg_y, bg_par and the fine scroll of this frame (d011f)
+bg_phase: {
+	lda d011f
+	and #7
+	sta bg_t
+	lda bg_par
+	asl
+	asl
+	asl
+	clc
+	adc bg_y
+	sec
+	sbc bg_t
+	and #15
+	cmp bg_k
+	bne !+
+	rts
+!:
+	sta bg_k
+	tax
+	.for (var j=0;j<32;j++) {
+		lda bg_copies+j*16,x
+		sta CHARSET+CH_BG*8+j
+	}
 	rts
 }
-st_rep:	.byte 0
-// fixed stars, multicolour dots: bright ones in the cell's colour (white
-// where it is empty), dim ones in $d023
-st_glyph:	.byte %00001100, %00001100, %00001000, %00001000
-st_pos:	.byte 0*8+1, 1*8+5, 2*8+3, 3*8+6     // glyph * 8 + row of the dot
-star_at:	.fill 25, $ff
-star_kind:	.fill 25, 0
+bg_fr:	.byte 0
+bg_y:	.byte 0
+bg_t:	.byte 0
+bg_k:	.byte $ff
+bg_par:	.byte 0
 
 /*
 	PLAYER BULLETS
@@ -603,7 +596,7 @@ done:
 /*
 	Erase (pp_mode 0) or draw (pp_mode 1) bullet X; a large bullet
 	between two rows uses two cells. Keeps X.
-	Draws only on empty or star cells, erases only its own chars.
+	Draws only on empty or backdrop cells, erases only its own chars.
 */
 pb_put: {
 	stx pp_x
@@ -985,9 +978,9 @@ drawable: {
 	bcc no
 	cmp #POOL_FIRST                 // tiles
 	bcc yes
-	cmp #CH_STAR                    // software sprites, enemy bullets
+	cmp #CH_BG                      // software sprites, enemy bullets
 	bcc no
-	cmp #CH_STAR+8                  // stars; then walls, player bullets
+	cmp #CH_BG+4                    // the backdrop; then walls, player bullets
 	bcc yes
 no:
 	clc
@@ -1043,7 +1036,7 @@ split:
 }
 /*
 	A = glyph into the cell at column Y (zp_scr / zp_col), ec_i = cell slot.
-	On a space or a star: the glyph itself. On a tile: a SOFTWARE SPRITE, a
+	On a space or the backdrop: the glyph itself. On a tile: a SOFTWARE SPRITE, a
 	character of the pool made now = the tile in multicolour (its pixels
 	in $d023) under the bullet (mask, then or). Pool empty: the glyph.
 */
@@ -1062,7 +1055,7 @@ eb_cell: {
 	lda (zp_col),y
 	sta eb_ucol,x
 	lda eb_uc,x
-	cmp #$40                        // space, star: no need
+	cmp #$40                        // space: no need
 	bcc plain
 	cmp #POOL_FIRST
 	bcs plain

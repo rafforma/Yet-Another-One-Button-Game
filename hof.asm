@@ -113,22 +113,7 @@ hi_dest:	.byte 0
 
 // clear the playfield between the walls (keeps walls and HUD)
 clear_field: {
-	ldx #24
-!:
-	lda scr_lo,x
-	sta zp_scr
-	lda scr_hi,x
-	sta zp_scr+1
-	ldy #COL_RIGHT
-	lda #32
-!loop:
-	sta (zp_scr),y
-	dey
-	cpy #COL_LEFT
-	bcs !loop-
-	dex
-	bpl !-
-	rts
+	jmp bg_init                     // the backdrop, its colour RAM
 }
 
 // 4 BCD digits (A = high byte, X = low byte) at (zp_scr),Y, colour pc
@@ -177,7 +162,6 @@ show_hof: {
 	jsr wait_release
 loop:
 	jsr vblank
-	jsr stars_update
 	inc sh_frame
 	jsr draw_rows
 	jsr getjoy
@@ -299,7 +283,6 @@ name_entry: {
 	jsr wait_release
 loop:
 	jsr vblank
-	jsr stars_update
 	inc sh_frame
 	jsr draw_name
 	jsr getjoy

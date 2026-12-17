@@ -345,6 +345,7 @@ irq1: {
 	saveregs()
 	lda d011v                       // the fine scroll for this frame
 	sta d011f
+	jsr bg_tick                     // the backdrop moves (before the playfield)
 	jsr sfx_update
 		
 		
@@ -463,7 +464,6 @@ flashdone:
 	jsr getjoy	
 	jsr update_player
 	
-	jsr stars_update
 	jsr bullets_update
 	jsr ebullets_update
 	jsr turrets_update               // the map's turrets
@@ -493,7 +493,7 @@ redraw:
 	lda tm+BG
 	sta $d020
 	jsr clearscreen
-	jsr stars_init
+	jsr bg_init
 	jsr draw_walls
 	print(title_txt)
 	showHi(0,bank+$0400+22*40+22)
@@ -506,7 +506,6 @@ redraw:
 	sta t_hold
 loop:
 	jsr vblank
-	jsr stars_update
 	inc idle                        // blink "HOLD TO PLAY"
 	lda idle
 	and #16
@@ -568,7 +567,7 @@ game_reset: {
 	sta $d020
 	jsr clearscreen
 	jsr bullets_reset
-	jsr stars_init
+	jsr bg_init
 	
 	lda #0
 	sta sprite_count
@@ -632,7 +631,7 @@ game_reset: {
 	sta sprite_pos_y_lo,y
 	jsr hud_spawn
 	
-	jsr draw_walls                  // (the playfield: cleared, stars_init)
+	jsr draw_walls                  // (the playfield: cleared, bg_init)
 	jsr draw_power
 	jmp wait_release
 }

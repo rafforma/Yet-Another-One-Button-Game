@@ -14,8 +14,10 @@
 > tiles. Tiles, map sections and the level timelines live in
 > `levels/project.json`: edit them with `make editor` (`tools/editor.py`;
 > Ctrl+S saves and writes `tiles.asm` / `level_data.asm`, F5 runs the
-> current level in VICE with the test flag `:startlevel=N`). Stars are fixed
-> and scroll with the playfield. Sections carry destructible turrets
+> current level in VICE with the test flag `:startlevel=N`). Behind the map a
+> backdrop of 2x2 multicolour characters (drawn in the editor's Tiles tab)
+> moves on its own, slower than the map and also when it stands still:
+> parallax, for 32 bytes of charset a frame at most. Sections carry destructible turrets
 > (`turrets.asm`): 2x2-character ones stamped on the map, which leave a
 > wreck, or sprites that follow the scroll; each type has its life, fire
 > (none, straight, aimed, fans of 3 / 5), rate and points.

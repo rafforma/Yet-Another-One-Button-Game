@@ -303,9 +303,122 @@ class TilesTab(ttk.Frame):
                          ("Sposta ↓ 1 carattere", lambda: self.roll(0, 8)),
                          ("Copia da tile...", self.copy_from), ("Pulisci", self.clear)):
             ttk.Button(right, text=txt, command=cmd).pack(fill="x")
+
+        far = ttk.LabelFrame(self, text="Sfondo lontano (parallasse)", padding=6)
+        far.pack(side="left", fill="y", padx=(10, 0))
+        ff = ttk.Frame(far)
+        ff.pack(anchor="w")
+        self.bcv = tk.Canvas(ff, width=ld.BG_W * self.BW, height=ld.BG_H * self.BH,
+                             highlightthickness=0,
+                             cursor="pencil")
+        self.bcv.pack(side="left")
+        for b in ("<Button-1>", "<B1-Motion>"):
+            self.bcv.bind(b, lambda e: self.bpaint(e, self.pen.get()))
+        for b in ("<Button-3>", "<B3-Motion>"):
+            self.bcv.bind(b, lambda e: self.bpaint(e, 0))
+        self.bcv.bind("<ButtonRelease-1>", self.end_stroke)
+        self.bcv.bind("<ButtonRelease-3>", self.end_stroke)
+        self.banim = tk.Canvas(ff, width=96, height=192, highlightthickness=0)
+        self.banim.pack(side="left", padx=(8, 0))
+        sf = ttk.Frame(far)
+        sf.pack(anchor="w", pady=4)
+        ttk.Label(sf, text="velocità").pack(side="left")
+        self.bspeed = tk.StringVar()
+        sp = ttk.Spinbox(sf, from_=0, to=255, increment=16, width=5, textvariable=self.bspeed,
+                         command=self.set_bspeed)
+        sp.pack(side="left", padx=4)
+        sp.bind("<Return>", self.set_bspeed)
+        sp.bind("<FocusOut>", self.set_bspeed)
+        ttk.Label(sf, text="(la mappa: 128)").pack(side="left")
+        ttk.Label(far, foreground="#555", wraplength=230, justify="left", text=(
+            "2 × 2 caratteri ripetuti in ogni cella vuota, anche in quelle vuote dei tile. "
+            "Scorre sempre, anche quando la mappa è ferma: se è più lento della "
+            "mappa sembra lontano. Velocità in 256esimi di pixel per frame. "
+            "Penna come per i tile (1 scuro, 2 struttura, 3 il colore del tile "
+            "'empty', o del tile in cui si trova).\n"
+            "A destra: lo sfondo e, in bianco, una riga della mappa che scorre.")).pack(anchor="w")
+        self.bphase = 0.0
+        self.mphase = 0.0
+        self.after(40, self.banimate)
         for k in "0123":
             self.ed.bind(k, lambda e, k=k: self.key_pen(e, int(k)))
         self.reload()
+
+    BW, BH = 20, 10                             # a fat pixel of the backdrop
+
+    def back(self):
+        return ld.backdrop(self.ed.project)
+
+    def bpaint(self, e, v):
+        x, y = e.x // self.BW, e.y // self.BH
+        b = self.back()
+        if not (0 <= x < ld.BG_W and 0 <= y < ld.BG_H) or b["pixels"][y][x] == str(v):
+            return
+        if not self.stroke:
+            self.ed.push_undo()
+            self.stroke = True
+        rows = list(b["pixels"])
+        rows[y] = rows[y][:x] + str(v) + rows[y][x + 1:]
+        self.ed.project["backdrop"] = dict(b, pixels=rows)
+        self.ed.changed(tiles=True)
+        self.draw_back()
+
+    def set_bspeed(self, e=None):
+        try:
+            v = max(0, min(255, int(self.bspeed.get())))
+        except ValueError:
+            self.bell()
+            v = None
+        b = self.back()
+        if v is None or v == b["speed"]:
+            self.bspeed.set(str(b["speed"]))
+            return
+        self.ed.push_undo()
+        self.ed.project["backdrop"] = dict(b, speed=v)
+        self.ed.changed(tiles=True)
+        self.draw_back()
+
+    def draw_back(self):
+        b = self.back()
+        if self.bspeed.get() != str(b["speed"]):
+            self.bspeed.set(str(b["speed"]))
+        pal = ld.tile_palette(self.ed.theme.get(), self.tiles()[0]["colour"])
+        self.bcv.delete("all")
+        for y, row in enumerate(b["pixels"]):
+            for x, v in enumerate(row):
+                self.bcv.create_rectangle(x * self.BW, y * self.BH, (x + 1) * self.BW,
+                                          (y + 1) * self.BH, fill=hexrgb(pal[int(v)]),
+                                          outline="#303030" if v == "0" else "")
+        for x in range(1, 2):                       # the characters
+            self.bcv.create_line(x * 4 * self.BW, 0, x * 4 * self.BW, ld.BG_H * self.BH,
+                                 fill="#ff8000")
+        self.bcv.create_line(0, 8 * self.BH, ld.BG_W * self.BW, 8 * self.BH, fill="#ff8000")
+        im = Image.new("RGB", (48, 96 + ld.BG_H))       # 3 panels wide, 6 tall, one more
+        px = im.load()
+        for y in range(im.height):
+            for x in range(24):
+                px[x * 2, y] = px[x * 2 + 1, y] = pal[int(b["pixels"][y % ld.BG_H][x % ld.BG_W])]
+        self.bsrc = im
+
+    def banimate(self):
+        """the backdrop moving at its speed, a map line at 128 (2 frames each tick)"""
+        try:
+            if not self.winfo_viewable():
+                return
+            if not hasattr(self, "bsrc"):
+                self.draw_back()
+            b = self.back()
+            self.bphase = (self.bphase + 2 * b["speed"] / 256) % ld.BG_H
+            self.mphase = (self.mphase + 1) % 96
+            off = int(self.bphase)
+            im = self.bsrc.crop((0, ld.BG_H - off, 48, ld.BG_H + 96 - off)).resize((96, 192))
+            self.bimg = ImageTk.PhotoImage(im)
+            self.banim.delete("all")
+            self.banim.create_image(0, 0, image=self.bimg, anchor="nw")
+            y = int(self.mphase) * 2
+            self.banim.create_rectangle(0, y, 96, y + 4, fill="white", outline="")
+        finally:
+            self.after(40, self.banimate)
 
     def key_pen(self, e, v):
         if self.ed.current_tab() is self and not isinstance(e.widget, (tk.Entry, ttk.Entry, tk.Text)):
@@ -334,6 +447,7 @@ class TilesTab(ttk.Frame):
             self.refresh()
 
     def refresh(self):
+        self.draw_back()
         t = self.tile()
         pal = ld.tile_palette(self.ed.theme.get(), t["colour"])
         self.cv.delete("all")

@@ -336,6 +336,12 @@ half:
 	sta zp_scr
 	lda scr_hi,y
 	sta zp_scr+1
+	tya                             // its backdrop half
+	clc
+	adc bg_par
+	and #1
+	asl
+	sta bg_h
 	ldx tu_x
 	lda tu_col,x
 	clc
@@ -343,9 +349,11 @@ half:
 	tay
 	ldx tu_l
 	lda tt_wreck,x
+	jsr bg_fix
 	sta (zp_scr),y
 	iny
 	lda tt_wreck+1,x
+	jsr bg_fix
 	sta (zp_scr),y
 out:
 	rts

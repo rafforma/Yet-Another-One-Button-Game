@@ -12,7 +12,8 @@
 	border (scroll_sync, unrolled code at $b000 / $c000) and the new top
 	row comes from a buffer filled before (nr_chr / nr_col). The bullets are
 	taken off the screen before the move (they are drawn again at their
-	place), the stars move with it (star_at follows).
+	place). Empty cells are the backdrop (chars.asm), a far layer that
+	moves on its own.
 
 	The map is read from the bottom up: the first row to come in at the
 	top is the last row of the section.
@@ -256,14 +257,14 @@ empty:
 	sta nr_col,x
 	dex
 	bpl !-
+	dec sc_tail
 	ldx #15
-	lda #32
+	lda #CH_BG
 !:
 	sta nr_chr,x
 	dex
 	bpl !-
-	dec sc_tail
-	jmp star
+	jmp back
 map:
 	lda sc_lo
 	sta zp_src
@@ -306,16 +307,27 @@ tile:
 	jsr turrets_row                 // turrets with their top in this row
 	dec sc_rows
 	dec sc_k                        // next row of the super tile, upwards
-	bpl star
+	bpl back
 	lda #3
 	sta sc_k
 	lda sc_lo
 	sec
 	sbc #4
 	sta sc_lo
-	bcs star
+	bcs back
 	dec sc_hi
-star:
+back:                                   // its backdrop cells: the half of row 0
+	lda bg_par                      // after the move (bg_par flips then)
+	eor #1
+	asl
+	sta bg_h
+	ldy #15
+!:
+	lda nr_chr,y
+	jsr bg_fix
+	sta nr_chr,y
+	dey
+	bpl !-
 	rts
 }
 nr_tmp:	.byte 0
@@ -339,38 +351,14 @@ now:
 	sta d011v                       // frames to come
 	sta d011f
 	sta $d011
+	lda bg_par                      // rows one down: the backdrop's halves
+	eor #1
+	sta bg_par
+	jsr bg_phase                    // the backdrop for fine scroll 0
 	jsr shift_rows
 	jsr turrets_shift
 	lda #0
 	sta sc_coarse
-	ldx #24                         // the stars follow
-!:
-	lda star_at-1,x
-	sta star_at,x
-	lda star_kind-1,x
-	sta star_kind,x
-	dex
-	.if (SCR_TOP>0) {
-		cpx #SCR_TOP
-	}
-	bne !-
-	lda #$ff                        // a new star in the new row, perhaps
-	sta star_at+SCR_TOP
-	jsr rand8
-	cmp #154
-	bcs out
-	jsr rand8
-	and #15
-	clc
-	adc #COL_LEFT
-	sta star_at+SCR_TOP
-	jsr rand8
-	and #3
-	sta star_kind+SCR_TOP
-	ldx #SCR_TOP                    // (only if its cell is empty)
-	stx st_rep
-	jmp stars_repair
-out:
 	rts
 }
 

@@ -13,6 +13,9 @@ themes:
 	.byte  0, 1, 5, 5, 5, 5, 0, 5,  8, 9,10,11, 5,13,14,13  // PHOSPHOR: black / green
 	.byte  0, 1, 4, 4, 4, 3, 0, 3,  8, 9,10,11, 6,13,14,14  // NEON: black / cyan, purple
 	.byte  0, 1, 2, 7, 2, 7, 9, 7,  8, 9,10,11, 8,13,15,10  // SUNSET: brown / orange
+// $d022, the dark of the multicolour: tiles, the backdrop, the rims of the
+// enemy bullets; not black where the background is black
+theme_dim:	.byte 0, 11, 6, 0
 .encoding "screencode_upper"
 theme_names:	// 12 characters each, centred
 	.text "  CLASSIC   "
@@ -43,8 +46,9 @@ set_theme: {
 	lda tm+BG
 	sta $d020
 	sta $d021
-	lda tm+0                        // multicolour: dark rims of the enemy
-	sta $d022                       // bullets
+	ldx theme_idx                   // multicolour: the dark (tiles, the
+	lda theme_dim,x                 // backdrop, rims of the enemy bullets)
+	sta $d022
 	lda tm+3                        // the tiles' colour (in a software sprite)
 	sta $d023
 	rts
