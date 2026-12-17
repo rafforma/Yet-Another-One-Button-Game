@@ -22,7 +22,7 @@
     },
     {
      "dt": 14,
-     "k": 7,
+     "k": 9,
      "model": "BAT",
      "n": 6,
      "pat": "SNAKE",
@@ -37,7 +37,7 @@
     },
     {
      "dt": 14,
-     "k": 10,
+     "k": 12,
      "model": "BAT",
      "n": 6,
      "pat": "SNAKE",
@@ -48,10 +48,10 @@
     {
      "dph": 1,
      "lanes": [
-      4,
-      7,
-      10,
-      13
+      6,
+      9,
+      12,
+      15
      ],
      "model": "SKULL",
      "pat": "RIPPLE",
@@ -62,10 +62,10 @@
     {
      "dph": 1,
      "lanes": [
-      5,
-      8,
-      11,
-      14
+      7,
+      10,
+      13,
+      16
      ],
      "model": "SKULL",
      "pat": "RIPPLE",
@@ -75,7 +75,7 @@
     },
     {
      "dt": 20,
-     "k": 7,
+     "k": 9,
      "model": "BAT",
      "n": 5,
      "pat": "LOOP",
@@ -85,7 +85,7 @@
     },
     {
      "dt": 20,
-     "k": 10,
+     "k": 12,
      "model": "BAT",
      "n": 5,
      "pat": "LOOP",
@@ -95,7 +95,7 @@
     },
     {
      "dt": 1,
-     "k": 8,
+     "k": 10,
      "model": "EYE",
      "n": 1,
      "pol": "LIGHT",
@@ -104,7 +104,7 @@
     },
     {
      "dt": 12,
-     "k": 8.5,
+     "k": 10.5,
      "model": "BAT",
      "n": 8,
      "pat": "WIDE",
@@ -114,7 +114,7 @@
     },
     {
      "dt": 10,
-     "k": 8.5,
+     "k": 10.5,
      "model": "SKULL",
      "n": 6,
      "pat": "DIVE",
@@ -148,8 +148,8 @@
     },
     {
      "lanes": [
-      4,
-      12
+      6,
+      14
      ],
      "model": "EYE",
      "pol": "DARK",
@@ -158,7 +158,7 @@
     },
     {
      "dt": 12,
-     "k": 8.5,
+     "k": 10.5,
      "model": "BAT",
      "n": 8,
      "pat": "WIDE",
@@ -168,8 +168,8 @@
     },
     {
      "lanes": [
-      6,
-      10
+      8,
+      12
      ],
      "model": "EYE",
      "pol": "LIGHT",
@@ -178,7 +178,7 @@
     },
     {
      "dt": 18,
-     "k": 7,
+     "k": 9,
      "model": "BAT",
      "n": 6,
      "pat": "LOOP",
@@ -189,10 +189,10 @@
     {
      "dph": 2,
      "lanes": [
-      4,
-      7,
-      10,
-      13
+      6,
+      9,
+      12,
+      15
      ],
      "model": "SKULL",
      "pat": "RIPPLE",
@@ -202,9 +202,9 @@
     },
     {
      "lanes": [
-      3,
-      8,
-      13
+      5,
+      10,
+      15
      ],
      "model": "EYE",
      "pol": "DARK",
@@ -228,7 +228,7 @@
     },
     {
      "dt": 60,
-     "k": 8,
+     "k": 10,
      "model": "EYE",
      "n": 2,
      "pol": "DARK",
@@ -241,8 +241,8 @@
    "events": [
     {
      "lanes": [
-      5,
-      12
+      7,
+      14
      ],
      "model": "BEETLE",
      "pol": "LIGHT",
@@ -251,7 +251,7 @@
     },
     {
      "dt": 14,
-     "k": 7,
+     "k": 9,
      "model": "BAT",
      "n": 6,
      "pat": "SNAKE",
@@ -261,7 +261,7 @@
     },
     {
      "dt": 14,
-     "k": 10,
+     "k": 12,
      "model": "BAT",
      "n": 6,
      "pat": "SNAKE",
@@ -271,8 +271,8 @@
     },
     {
      "lanes": [
-      5,
-      12
+      7,
+      14
      ],
      "model": "BEETLE",
      "pol": "DARK",
@@ -281,9 +281,9 @@
     },
     {
      "lanes": [
-      4,
-      8,
-      12
+      6,
+      10,
+      14
      ],
      "model": "EYE",
      "pol": "LIGHT",
@@ -330,8 +330,8 @@
     },
     {
      "lanes": [
-      4,
-      12
+      6,
+      14
      ],
      "model": "EYE",
      "pol": "LIGHT",
@@ -340,7 +340,7 @@
     },
     {
      "lanes": [
-      8
+      10
      ],
      "model": "EYE",
      "pol": "DARK",
@@ -349,7 +349,7 @@
     },
     {
      "dt": 18,
-     "k": 7,
+     "k": 9,
      "model": "BAT",
      "n": 6,
      "pat": "LOOP",
@@ -359,7 +359,7 @@
     },
     {
      "dt": 18,
-     "k": 10,
+     "k": 12,
      "model": "BAT",
      "n": 6,
      "pat": "LOOP",
@@ -376,7 +376,7 @@
     },
     {
      "dt": 120,
-     "k": 8,
+     "k": 10,
      "model": "BEETLE",
      "n": 2,
      "pol": "DARK",
@@ -398,8 +398,8 @@
     },
     {
      "lanes": [
-      3,
-      13
+      5,
+      15
      ],
      "model": "EYE",
      "pol": "DARK",
@@ -408,7 +408,7 @@
     },
     {
      "dt": 10,
-     "k": 8.5,
+     "k": 10.5,
      "model": "SKULL",
      "n": 8,
      "pat": "DIVE",
@@ -418,8 +418,8 @@
     },
     {
      "lanes": [
-      6,
-      10
+      8,
+      12
      ],
      "model": "EYE",
      "pol": "LIGHT",
@@ -437,10 +437,10 @@
     {
      "dph": 1,
      "lanes": [
-      4,
-      7,
-      10,
-      13
+      6,
+      9,
+      12,
+      15
      ],
      "model": "BAT",
      "pat": "RIPPLE",
@@ -451,10 +451,10 @@
     {
      "dph": 1,
      "lanes": [
-      5,
-      8,
-      11,
-      14
+      7,
+      10,
+      13,
+      16
      ],
      "model": "BAT",
      "pat": "RIPPLE",
@@ -493,9 +493,9 @@
     },
     {
      "lanes": [
-      3,
-      7,
-      11
+      5,
+      9,
+      13
      ],
      "model": "EYE",
      "pol": "LIGHT",
@@ -504,9 +504,9 @@
     },
     {
      "lanes": [
-      5,
-      9,
-      13
+      7,
+      11,
+      15
      ],
      "model": "EYE",
      "pol": "DARK",
@@ -515,7 +515,7 @@
     },
     {
      "dt": 12,
-     "k": 8.5,
+     "k": 10.5,
      "model": "BAT",
      "n": 8,
      "pat": "WIDE",
@@ -525,7 +525,7 @@
     },
     {
      "dt": 10,
-     "k": 8.5,
+     "k": 10.5,
      "model": "SKULL",
      "n": 8,
      "pat": "DIVE",
@@ -542,12 +542,13 @@
    "short": []
   }
  ],
- "pf_tiles": 5,
+ "pf_tiles": 6,
  "sections": [
   {
    "name": "tower",
    "rows": [
     [
+     "empty",
      "cap_top_l",
      "cap_top_l_2",
      "cap_top_l_2",
@@ -555,6 +556,7 @@
      "cap_top_r"
     ],
     [
+     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -562,6 +564,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "empty",
      "plat_panel",
@@ -569,6 +572,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -576,6 +580,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -583,6 +588,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "empty",
      "plat_panel",
@@ -590,6 +596,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -597,6 +604,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -604,6 +612,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -611,6 +620,7 @@
      "plat_panel"
     ],
     [
+     "empty",
      "cap_bot_l",
      "cap_bot_l_2",
      "cap_bot_l_2",
@@ -625,6 +635,7 @@
     [
      "empty",
      "empty",
+     "empty",
      "cap_top_l",
      "cap_top_r",
      "empty"
@@ -632,12 +643,6 @@
     [
      "empty",
      "empty",
-     "lattice_l",
-     "lattice_r",
-     "empty"
-    ],
-    [
-     "empty",
      "empty",
      "lattice_l",
      "lattice_r",
@@ -645,12 +650,6 @@
     ],
     [
      "empty",
-     "empty",
-     "lattice_l",
-     "lattice_r",
-     "empty"
-    ],
-    [
      "empty",
      "empty",
      "lattice_l",
@@ -660,12 +659,6 @@
     [
      "empty",
      "empty",
-     "lattice_l",
-     "lattice_r",
-     "empty"
-    ],
-    [
-     "empty",
      "empty",
      "lattice_l",
      "lattice_r",
@@ -674,6 +667,7 @@
     [
      "empty",
      "empty",
+     "empty",
      "lattice_l",
      "lattice_r",
      "empty"
@@ -681,11 +675,37 @@
     [
      "empty",
      "empty",
+     "empty",
      "lattice_l",
      "lattice_r",
      "empty"
     ],
     [
+     "empty",
+     "empty",
+     "empty",
+     "lattice_l",
+     "lattice_r",
+     "empty"
+    ],
+    [
+     "empty",
+     "empty",
+     "empty",
+     "lattice_l",
+     "lattice_r",
+     "empty"
+    ],
+    [
+     "empty",
+     "empty",
+     "empty",
+     "lattice_l",
+     "lattice_r",
+     "empty"
+    ],
+    [
+     "empty",
      "empty",
      "empty",
      "cap_bot_l",
@@ -699,12 +719,6 @@
    "rows": [
     [
      "empty",
-     "plate_l",
-     "plate_row",
-     "plate_row",
-     "plate_r"
-    ],
-    [
      "empty",
      "plate_l",
      "plate_row",
@@ -713,12 +727,22 @@
     ],
     [
      "empty",
+     "empty",
      "plate_l",
      "plate_row",
      "plate_row",
      "plate_r"
     ],
     [
+     "empty",
+     "empty",
+     "plate_l",
+     "plate_row",
+     "plate_row",
+     "plate_r"
+    ],
+    [
+     "empty",
      "empty",
      "plate_l",
      "plate_row",
@@ -732,6 +756,7 @@
    "rows": [
     [
      "empty",
+     "empty",
      "plat_panel",
      "plat_grate",
      "plat_grate",
@@ -739,12 +764,14 @@
     ],
     [
      "empty",
+     "empty",
      "plat_mix",
      "plat_hatch",
      "plat_panel",
      "plat_grate"
     ],
     [
+     "empty",
      "empty",
      "plat_grate",
      "plat_panel",
@@ -754,67 +781,67 @@
    ],
    "turrets": [
     {
+     "col": 20,
+     "pol": "LIGHT",
+     "row": 0,
+     "type": "cassa"
+    },
+    {
+     "col": 22,
+     "pol": "LIGHT",
+     "row": 0,
+     "type": "cassa"
+    },
+    {
+     "col": 22,
+     "pol": "LIGHT",
+     "row": 2,
+     "type": "cassa"
+    },
+    {
+     "col": 14,
+     "pol": "LIGHT",
+     "row": 2,
+     "type": "capsula"
+    },
+    {
      "col": 16,
      "pol": "LIGHT",
      "row": 0,
-     "type": "cassa"
+     "type": "capsula"
     },
     {
-     "col": 18,
+     "col": 8,
      "pol": "LIGHT",
-     "row": 0,
-     "type": "cassa"
-    },
-    {
-     "col": 18,
-     "pol": "LIGHT",
-     "row": 2,
+     "row": 8,
      "type": "cassa"
     },
     {
      "col": 10,
      "pol": "LIGHT",
-     "row": 2,
-     "type": "capsula"
+     "row": 8,
+     "type": "cassa"
+    },
+    {
+     "col": 20,
+     "pol": "LIGHT",
+     "row": 8,
+     "type": "cassa"
     },
     {
      "col": 12,
-     "pol": "LIGHT",
-     "row": 0,
-     "type": "capsula"
-    },
-    {
-     "col": 4,
-     "pol": "LIGHT",
-     "row": 8,
-     "type": "cassa"
-    },
-    {
-     "col": 6,
-     "pol": "LIGHT",
-     "row": 8,
-     "type": "cassa"
-    },
-    {
-     "col": 16,
-     "pol": "LIGHT",
-     "row": 8,
-     "type": "cassa"
-    },
-    {
-     "col": 8,
      "pol": "LIGHT",
      "row": 10,
      "type": "capsula"
     },
     {
-     "col": 13,
+     "col": 17,
      "pol": "LIGHT",
      "row": 5,
      "type": "cassa"
     },
     {
-     "col": 5,
+     "col": 9,
      "pol": "LIGHT",
      "row": 1,
      "type": "cassa"

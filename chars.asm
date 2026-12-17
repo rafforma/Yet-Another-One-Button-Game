@@ -8,18 +8,23 @@
 .var BG          = 6                 // the background (tm: black)
 .var CHARSET     = bank+$2000
 .var SCR_TOP     = 0                 // first row of the scrolling playfield
-.var SCREEN      = bank+$0400
+.var SCREEN      = bank+$0400       // the first screen (title, texts)
+.var SCREEN2     = bank              // the second (scroll.asm: shown in turn)
                                     // PF_TILES, PF_W, COL_LEFT, COL_RIGHT: game.asm
 
 .var CH_BG       = $e0               // $e0-$e3: the backdrop (tools/leveldata.py:
-                                    // the same); $e4-$e7 free
+                                    // the same)
+.var CH_BGH      = $e4               // the backdrop as the holes show it (its colour
+                                    // RAM pixels dark blue): the tiles' characters
+                                    // all holes; bg_merge reads it. $e5-$e7 free
 .var CH_WALL_L   = $e8
 .var CH_WALL_R   = $e9
 .var CH_WARN     = $ea               // boss laser: warning line
 .var CH_BEAM     = $eb               // boss laser: beam
-.var POOL_FIRST  = $b0               // $b0-$d7: characters made on the fly (bullets
-.var POOL_N      = 40                // over the tiles, "software sprites")
-.var MERGE_BUF   = $a800             // bg_gen's code, after the charset: up to $afff
+.var POOL_FIRST  = $b0               // $b0-$c2: characters made on the fly (bullets
+.var POOL_N      = 19                // over the tiles, "software sprites")
+.var BB_FIRST    = POOL_FIRST+POOL_N // $c3-$d7: the bullets over the backdrop (bb_build)
+.var MERGE_BUF   = $a800             // bg_gen's code, after the charset: up to $abff
                                     // BG_MASKS: tiles.asm (the holes, 8 bytes a code)
 .var TILE_MC     = $b800             // copies of the tile characters (tiles_mc)
 .var TILE_MC_BASE = TILE_MC - $40*8  // ($40 .. POOL_FIRST-1), made at the start
@@ -142,6 +147,40 @@ sp_mask:
 	.for (var c=SP_FIRST;c<256;c++) .for (var k=0;k<8;k++) .byte mcMask(bulletGlyph(c,k))
 sp_rows:
 	.for (var c=SP_FIRST;c<256;c++) .byte bulletRows(c)
+
+/*
+	BULLETS OVER THE BACKDROP: a character for each bullet glyph = the
+	backdrop as the holes show it (CH_BGH: no colour RAM pixels, they are
+	the bullet's colour) masked, with the glyph in multicolour over it, as
+	the software sprites over the tiles. bb_build (scroll_move.asm, at
+	$ac00) makes them again when the backdrop's phase changes (bb_update,
+	main loop: a frame late at most).
+*/
+.var BB_GLYPHS = List()
+.for (var i=0;i<6;i++) .eval BB_GLYPHS.add(CH_EB+i)        // the balls first (eb_uncell)
+.for (var i=0;i<4;i++) .eval BB_GLYPHS.add(CH_BULLET_M+i)
+.for (var i=0;i<8;i++) .eval BB_GLYPHS.add(CH_BULLET+i)
+.for (var i=0;i<3;i++) .eval BB_GLYPHS.add(CH_BULLET_L+i)
+.assert "bullets over the backdrop: codes before the enemy balls", BB_FIRST+BB_GLYPHS.size() <= CH_EB, true
+// glyph -> its character over the backdrop (0: none)
+.function bbOf(c) {
+	.for (var i=0;i<BB_GLYPHS.size();i++) .if (BB_GLYPHS.get(i)==c) .return BB_FIRST+i
+	.return 0
+}
+bb_of:
+	.for (var c=SP_FIRST;c<256;c++) .byte bbOf(c)
+bb_k:	.byte $ff                       // the backdrop's phase they were made for
+bb_t:	.byte 0
+bb_y:	.byte 0
+bb_update: {
+	lda bg_k
+	cmp bb_k
+	beq !+
+	sta bb_k
+	jmp bb_build
+!:
+	rts
+}
 // a tile byte under a bullet: pairs 11 (colour RAM, now the bullet's
 // colour) -> 10 ($d023, the structure)
 tile_remap:
@@ -197,9 +236,36 @@ init_charset: {
 	rts
 }
 
+// rows of the screen shown (scr_flip changes scr_hi), of the colour RAM
 scr_lo:	.fill 25, <(SCREEN+i*40)
 scr_hi:	.fill 25, >(SCREEN+i*40)
-.var COL_DELTA = >($d800-SCREEN)
+col_hi:	.fill 25, >($d800+i*40)
+.var COL_DELTA = >($d800-SCREEN)       // (the first screen)
+
+/*
+	The hidden screen, one row down: bk_lo / bk_hi, row r -> the hidden
+	screen's row r+1 (row 24: a scratch row). Whatever changes a cell of
+	the playfield on the screen shown, but a bullet drawn, writes it there
+	too (put_back), so that the copy made a few rows a frame (pf_copy_step,
+	scroll.asm) stays right until the screens swap.
+*/
+bk_lo:	.fill 24, <(SCREEN2+(i+1)*40)
+	.byte <bk_scratch
+bk_hi:	.fill 24, >(SCREEN2+(i+1)*40)
+	.byte >bk_scratch
+bk_scratch:	.fill 40, 0
+// A = character, X = row, Y = column: into the hidden screen, a row down.
+// Keeps A, X, Y.
+put_back: {
+	pha
+	lda bk_lo,x
+	sta w+1
+	lda bk_hi,x
+	sta w+2
+	pla
+w:	sta $ffff,y
+	rts
+}
 
 // A = row, Y = column -> zp_scr / zp_col point to the row; Y unchanged
 .macro setRow() {
@@ -209,21 +275,24 @@ scr_hi:	.fill 25, >(SCREEN+i*40)
 	sta zp_col
 	lda scr_hi,x
 	sta zp_scr+1
-	clc
-	adc #COL_DELTA
+	lda col_hi,x
 	sta zp_col+1
 }
 
+// on both screens
 draw_walls: {
+	jsr one                         // then once more, falling in
+one:
 	ldx #24
 !:
 	lda scr_lo,x
 	sta zp_scr
 	sta zp_col
 	lda scr_hi,x
+	eor #>(SCREEN^SCREEN2)          // the hidden screen, then the shown
+	sta scr_hi,x
 	sta zp_scr+1
-	clc
-	adc #COL_DELTA
+	lda col_hi,x
 	sta zp_col+1
 	ldy #COL_LEFT-2
 	lda #$a0
@@ -309,6 +378,8 @@ row:
 	bne !-
 	dex
 	bpl row
+	lda #0                          // the hidden screen: copied again
+	sta cp_row
 	lda #$ff                        // the glyphs again
 	sta bg_k
 	jmp bg_phase
@@ -363,8 +434,13 @@ bg_phase: {
 		lda bg_copies+j*16,x
 		sta CHARSET+CH_BG*8+j
 	}
+	.for (var j=0;j<8;j++) {         // as the holes show it (bg_merge)
+		lda bg_hcopies+j*16,x
+		sta CHARSET+CH_BGH*8+j
+	}
 	rts
 }
+.label bg_hole = CHARSET+CH_BGH*8
 
 // At the exit of IRQ1 (bg_late, from retirq: after the sprites of the top
 // are set, IRQ acknowledged, so a raster IRQ due meanwhile comes late, not
@@ -390,7 +466,7 @@ bg_merge: {
 !:
 	ldx #0
 row:
-	lda CHARSET+CH_BG*8,x
+	lda bg_hole,x
 	and #BG_UNION
 	cmp bg_last,x
 	beq next
@@ -416,7 +492,7 @@ call:
 	merges the backdrop into the holes of its characters, at MERGE_BUF.
 	For every row j of the characters, every character $40.. of the level
 	with holes (00) where the backdrop may light (m = holes & BG_UNION):
-	  lda CHARSET+CH_BG*8+j / and #m / tax      (when m changes)
+	  lda bg_hole+j / and #m / tax              (when m changes)
 	  stx char+j                                (a byte all holes)
 	  txa / ora #byte / sta char+j              (the others)
 	and rts. tools/leveldata.py merge_plan makes sure it fits.
@@ -468,9 +544,9 @@ char:
 	jsr emit
 	lda bm_j
 	clc
-	adc #<(CHARSET+CH_BG*8)
+	adc #<bg_hole
 	jsr emit
-	lda #>(CHARSET+CH_BG*8)
+	lda #>bg_hole
 	jsr emit
 	lda #$29                        // and #
 	jsr emit
@@ -860,7 +936,7 @@ cell:                               // pp_part: 0 / NB (second cell)
 	cmp #$40
 	bcc plain
 	cmp #POOL_FIRST
-	bcs plain
+	bcs onbg
 	sta ss_src
 	jsr pool_get
 	beq plain
@@ -870,6 +946,18 @@ cell:                               // pp_part: 0 / NB (second cell)
 	sta ss_glyph
 	jsr soft_sprite
 	lda pb_pc,x
+	sta (zp_scr),y
+	lda tm+7
+	ora #8                          // multicolour
+	sta (zp_col),y
+	rts
+onbg:                                   // on the backdrop: its character with
+	sty bb_y                        // the bullet (bb_build)
+	ldy pp_ch
+	lda bb_of-SP_FIRST,y
+	ldy bb_y
+	cmp #0
+	beq plain
 	sta (zp_scr),y
 	lda tm+7
 	ora #8                          // multicolour
@@ -901,14 +989,26 @@ erase:                              // what was under it back
 glyph:
 	lda (zp_scr),y
 	cmp pp_ch
+	beq back
+	sta bb_t                        // or its character over the backdrop
+	sty bb_y
+	ldy pp_ch
+	lda bb_of-SP_FIRST,y
+	ldy bb_y
+	cmp bb_t
 	bne out
 back:
 	lda pb_uc,x
 	sta (zp_scr),y
+	stx pp_x2
+	ldx pp_row
+	jsr put_back
+	ldx pp_x2
 	lda pb_ucol,x
 	sta (zp_col),y
 	rts
 }
+pp_x2:	.byte 0
 pp_part:	.byte 0
 pb_ud:	.fill NB*2,0                    // its cells (2 for a large one): drawn?
 pb_pc:	.fill NB*2,0                    // software sprite character (0: none)
@@ -1172,7 +1272,7 @@ drawable: {
 	bcc yes
 	cmp #CH_BG                      // software sprites, enemy bullets
 	bcc no
-	cmp #CH_BG+4                    // the backdrop; then walls, player bullets
+	cmp #CH_BGH+1                   // the backdrop; then walls, player bullets
 	bcc yes
 no:
 	clc
@@ -1250,7 +1350,7 @@ eb_cell: {
 	cmp #$40                        // space: no need
 	bcc plain
 	cmp #POOL_FIRST
-	bcs plain
+	bcs onbg
 	sta ss_src
 	jsr pool_get
 	beq plain
@@ -1261,6 +1361,13 @@ eb_cell: {
 	jsr soft_sprite
 	lda eb_pc,x
 	jmp put
+onbg:                                   // the backdrop: its character with the ball
+	sty bb_y
+	ldy ec_ch
+	lda bb_of-SP_FIRST,y
+	ldy bb_y
+	cmp #0
+	bne put
 plain:
 	lda ec_ch
 put:
@@ -1443,6 +1550,7 @@ eb_erase: {
 	cmp #50
 	bcs out
 	lsr
+	sta er_row
 	setRow()
 	ldx bu_i
 	stx ec_i
@@ -1476,6 +1584,10 @@ eb_uncell: {
 	jmp back
 glyph:
 	lda (zp_scr),y
+	cmp #BB_FIRST                   // over the backdrop (bb_build: the balls first)
+	bcc out
+	cmp #BB_FIRST+6
+	bcc back
 	cmp #CH_EB
 	bcc out
 	cmp #CH_EB+6
@@ -1483,11 +1595,16 @@ glyph:
 back:
 	lda eb_uc,x
 	sta (zp_scr),y
+	stx pp_x2
+	ldx er_row
+	jsr put_back
+	ldx pp_x2
 	lda eb_ucol,x
 	sta (zp_col),y
 out:
 	rts
 }
+er_row:	.byte 0
 uc_code:	.byte 0
 ec_i:	.byte 0
 ec_ch:	.byte 0

@@ -30,7 +30,7 @@ PROJECT
 	          (256ths of a pixel a frame; the map scrolls at 128). It
 	          moves all the time, the map only when a section comes:
 	          parallax.
-	pf_tiles: 5 (super tiles across; older projects had 4: load() moves
+	pf_tiles: 6 (super tiles across; older projects had 4 or 5: load() moves
 	          them, see migrate).
 	levels:   the timeline of every level. Each: name, events, short
 	          (the events of the :shortlevel test build, may be empty:
@@ -61,9 +61,9 @@ PROJECT = os.path.join(ROOT, "levels", "project.json")
 FREE_RANGE = range(0x40, 0xb0)
 FREE = [c for c in FREE_RANGE if c != 0xa0]
 TW, TH = 16, 32                         # a super tile in fat pixels
-SEC_W = 5                               # game.asm PF_TILES: super tiles across a section
+SEC_W = 6                               # game.asm PF_TILES: super tiles across a section
 PF_COLS = SEC_W * 4                     # playfield columns
-LANE_MAX = PF_COLS - 3                  # lanes 0..17 (a lane: 8 pixels, objects 24 wide)
+LANE_MAX = PF_COLS - 3                  # lanes 0..21 (a lane: 8 pixels, objects 24 wide)
 SCR_SPEED = 128                         # scroll.asm: 256ths of a pixel a frame
 SCR_TAIL = 25                           # scroll.asm: empty rows after a section
 
@@ -113,14 +113,17 @@ def new_turret(name, kind="char"):
 
 
 EMPTY_KEY = bytes(8) + bytes([255] * 8)  # a blank character: the backdrop's own
+HOLE_KEY = b"hole" * 4                  # a character of a tile all holes: CH_BGH, the
+                                        # backdrop as the holes show it (hole_pixels)
 
 
 def cell_key(px, cy, cx, holes=None, blank_shows=False):
     """a character of a drawing: its 8 bytes, then 8 of holes: the bit pairs
     where the backdrop shows, pen 0 under the transparency layer (holes:
     rows of "0" / "1" like the pixels; none: no holes). All holes: the
-    backdrop's own (EMPTY_KEY, no merging); blank_shows: a blank character
-    is that too, whatever the layer (the turrets: they have none)."""
+    backdrop as the holes show it (HOLE_KEY, no merging); blank_shows: a
+    blank character is that too, whatever the layer (the turrets: they have
+    none)."""
     data, mask = [], []
     for y in range(8):
         row = px[cy * 8 + y][cx * 4:cx * 4 + 4]
@@ -128,7 +131,7 @@ def cell_key(px, cy, cx, holes=None, blank_shows=False):
         data.append(sum(int(v) << (6 - 2 * x) for x, v in enumerate(row)))
         mask.append(sum(3 << (6 - 2 * x) for x, v in enumerate(row) if v == "0" and lay[x] == "1"))
     if not any(data) and (blank_shows or all(m == 255 for m in mask)):
-        return EMPTY_KEY
+        return HOLE_KEY
     return bytes(data + mask)
 
 
@@ -159,8 +162,8 @@ def turret_size(kind):
     return (2, 2) if kind in CHAR_KINDS else (3, 3)
 
 
-DEFAULTS = {"model": "BAT", "pat": "SNAKE", "n": 6, "dt": 14, "k": 8, "pol": "LIGHT",
-            "lanes": [4, 7, 10, 13], "dph": 1, "k0": 0, "dk": 1, "side": 0, "section": None}
+DEFAULTS = {"model": "BAT", "pat": "SNAKE", "n": 6, "dt": 14, "k": 10, "pol": "LIGHT",
+            "lanes": [6, 9, 12, 15], "dph": 1, "k0": 0, "dk": 1, "side": 0, "section": None}
 
 
 def load(path=PROJECT):
@@ -169,12 +172,27 @@ def load(path=PROJECT):
 
 
 def migrate(project):
-    """a project of the 16 column playfield (no pf_tiles): sections get an
-    empty super tile on the left (the playfield grew to the left), their
-    turrets move with them, the enemies' lanes 2 to the right (the middle
-    of the playfield is 2 lanes further)"""
-    if project.get("pf_tiles", 4) == SEC_W:
+    """a project of a narrower playfield (pf_tiles 4: none written; 5):
+    for every super tile it lacks, sections get an empty one on the left
+    (the playfield grew to the left), their turrets move with them, the
+    enemies' lanes 2 to the right (the middle of the playfield is 2 lanes
+    further)"""
+    n = SEC_W - project.get("pf_tiles", 4)
+    if n <= 0:
         return project
+    for sec in project["sections"]:
+        sec["rows"] = [["empty"] * n + list(r) for r in sec["rows"]]
+        for tu in sec.get("turrets", []):
+            tu["col"] += 4 * n
+    for lv in project["levels"]:
+        for ev in lv["events"] + lv.get("short", []):
+            for k in ("k", "k0"):
+                if k in ev:
+                    ev[k] += 2 * n
+            if "lanes" in ev:
+                ev["lanes"] = [x + 2 * n for x in ev["lanes"]]
+    project["pf_tiles"] = SEC_W
+    return project
     for sec in project["sections"]:
         sec["rows"] = [["empty"] + list(r) for r in sec["rows"]]
         for tu in sec.get("turrets", []):
@@ -239,6 +257,7 @@ def turret_chars(project):
 
 
 CH_BG = 0xE0                            # chars.asm: the backdrop, CH_BG .. CH_BG+3
+CH_BGH = 0xE4                           # chars.asm: the backdrop as the holes show it
 BG_W, BG_H = 4, 8                       # the backdrop: one character, fat pixels
 DEFAULT_BACKDROP = {"pixels": [         # dashes, light on top: lit on the left
     "2000",                             # column only, so that merging it into the
@@ -269,6 +288,13 @@ def backdrop_copies(pixels):
             for j in range(32)]
 
 
+def hole_pixels(pixels):
+    """the backdrop as the holes of the tiles show it: its colour RAM
+    pixels (3, the empty tile's colour on the empty cells) would take the
+    tile's accent there, so they are dark blue (1)"""
+    return [r.replace("3", "1") for r in pixels]
+
+
 def backdrop_union(project):
     """the pixels any phase of the backdrop may light (a byte mask)"""
     m = 0
@@ -279,8 +305,9 @@ def backdrop_union(project):
     return m
 
 
-MERGE_BUF = 2048                        # chars.asm: room for bg_gen's code ($a800)
-MERGE_CYCLES = 2200                     # the most bg_merge may take in a frame (IRQ1)
+MERGE_BUF = 1024                        # chars.asm: room for bg_gen's code ($a800-$abff)
+MERGE_CYCLES = 1100                      # the most bg_merge may take in a frame: it ends at IRQ1 exit,
+                                        # 1010 measured: line 53 (24 rows: the screen shows from 55)
 
 
 def merge_plan(chars, pixels):
@@ -315,7 +342,7 @@ def merge_plan(chars, pixels):
 
 def pack_chars(tiles, extra=()):
     """(chars [(code, data)], codes of every tile, codes dict) or ValueError"""
-    codes = {EMPTY_KEY: CH_BG}
+    codes = {EMPTY_KEY: CH_BG, HOLE_KEY: CH_BGH}
     chars, st = [], []
 
     over = []                                   # past the free codes: counted only
@@ -345,7 +372,7 @@ def pack_chars(tiles, extra=()):
 
 
 def count_chars(tiles, project=None):
-    seen = {EMPTY_KEY}
+    seen = {EMPTY_KEY, HOLE_KEY}
     own = 0
     for t in tiles:
         seen.update(tile_keys(t))
@@ -708,6 +735,9 @@ def tiles_asm(project):
     out.append(f".var BG_UNION = ${backdrop_union(project):02x}      // the pixels it may light")
     out.append("bg_copies:      // byte j of the 4 characters: its 16 copies (shifted down 0..15)")
     out += ["\t.byte " + ",".join(f"${v:02x}" for v in col) for col in backdrop_copies(b["pixels"])]
+    out.append("bg_hcopies:     // row j of the character as the holes show it (hole_pixels)")
+    out += ["\t.byte " + ",".join(f"${v:02x}" for v in col)
+            for col in backdrop_copies(hole_pixels(b["pixels"]))[:8]]
     return ("\n".join(out) + "\n", "\n".join(far) + "\n",
             max([c for _, c in char_counts(project) if c] or [0]))
 
@@ -834,6 +864,8 @@ def render_tile(tile, theme, scale=1, back=None):
         for x, v in enumerate(row):
             if back and v == "0" and see_through(tile, x, y):   # the backdrop
                 v = back[y % len(back)][x % len(back[0])]
+                if v == "3" and tile["name"] != "empty":       # hole_pixels
+                    v = "1"
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
         im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)
@@ -852,6 +884,8 @@ def render_turret(pixels, theme, colour, scale=1, back=None):
             if back and v == "0" and not any(
                     c != "0" for r in pixels[y // 8 * 8:y // 8 * 8 + 8] for c in r[x // 4 * 4:x // 4 * 4 + 4]):
                 v = back[y % len(back)][x % len(back[0])]   # blank characters only
+                if v == "3":                                  # hole_pixels
+                    v = "1"
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
         im = im.resize((16 * scale, 16 * scale), Image.NEAREST)
@@ -984,10 +1018,10 @@ def expand(ev, rng, project):
         return [(t, m, lane(l) + pol, 50) for l in ev["lanes"]]
     if k == "p_swoop":
         if ev["side"] == 0:
-            return [(t + i * ev["dt"], MODEL_ID["SWOOP_L"], lane(3) + pol, 50) for i in range(ev["n"])]
-        return [(t + i * ev["dt"], MODEL_ID["SWOOP_R"], lane(12) + pol, 50) for i in range(ev["n"])]
+            return [(t + i * ev["dt"], MODEL_ID["SWOOP_L"], lane(PF_COLS // 2 - 7) + pol, 50) for i in range(ev["n"])]
+        return [(t + i * ev["dt"], MODEL_ID["SWOOP_R"], lane(PF_COLS // 2 + 2) + pol, 50) for i in range(ev["n"])]
     if k == "boss":
-        return [(t, MODEL_ID["BOSS"], lane(5), 50)]
+        return [(t, MODEL_ID["BOSS"], lane(PF_COLS // 2 - 5), 50)]
     raise ValueError(k)
 
 

@@ -399,6 +399,7 @@ wreck_at: {
 	cpy #25
 	bcs out
 half:
+	sty wa_row
 	lda scr_lo,y
 	sta zp_scr
 	lda scr_hi,y
@@ -413,14 +414,19 @@ half:
 	ldx tu_l
 	lda tt_wreck,x
 	jsr bg_fix
-	sta (zp_scr),y
+	jsr put
 	iny
+	ldx tu_l
 	lda tt_wreck+1,x
 	jsr bg_fix
+put:                                    // the shown screen and the hidden one
 	sta (zp_scr),y
+	ldx wa_row
+	jmp put_back
 out:
 	rts
 }
+wa_row:	.byte 0
 
 /*
 	bullets_update: the bullet (bu_py, bu_l - bu_r, dmg) against the char

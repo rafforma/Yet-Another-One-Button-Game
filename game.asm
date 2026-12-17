@@ -79,7 +79,7 @@ BasicUpstart2(main)
 //.var cachechar1=$e8
 .var first_sprite_char=50
 .var bank =$8000
-.var PF_TILES = 5                   // the playfield: super tiles across (4 columns each)
+.var PF_TILES = 6                   // the playfield: super tiles across (4 columns each)
 .var PF_W     = PF_TILES*4
 .var COL_RIGHT = 27                 // last playfield column: the right edge stays, so
 .var COL_LEFT = COL_RIGHT+1-PF_W    // that sprite x stays under 256 (first column)
@@ -118,6 +118,10 @@ clearscreen:{
 	lda #32
 rep:
 	sta bank+$400,y
+	sta bank,y                      // the second screen (scroll.asm)
+	sta bank+$100,y
+	sta bank+$200,y
+	sta bank+$300,y
 	sta backdrop,y
 	sta bank+$400+$100,y
 	sta backdrop+$100,y
@@ -381,7 +385,7 @@ irq1_d015value:
 	
 	//lda #swid
 	lda sprite_w_image_id,x
-	sta $87F8+hwid
+ptr:	sta $87F8+hwid                  // (scr_flip: the screen shown)
 	lda sprite_w_color,x
 	sta $d027+hwid
 }
@@ -450,6 +454,8 @@ not_over:
 	bne play
 	jsr next_stage
 play:
+	jsr bb_update                   // the bullets over the backdrop (early:
+	                                // the backdrop moved in IRQ1)
 	jsr hud_update
 
 	lda hit_flash                   // red border flash after losing a life
@@ -478,6 +484,7 @@ flashdone:
 	jsr scroll_update
 	jsr draw_power
 	jsr scroll_sync                 // playfield: the move in the lower border
+	jsr pf_copy_step                // the hidden screen, a few rows a frame
 	
 .if (flagpause) {
 	lda pause
@@ -858,6 +865,7 @@ game_over_screen: {
 	lda tm+BG
 	sta $d020
 
+	jsr screen_front0               // the texts are drawn on the first screen
 	jsr bullets_reset
 	lda #<	gameover_r
 	sta $02
@@ -1037,7 +1045,7 @@ hw_draw_sprite:{
 		
 	check_hw_sp(1)
 	jmp leave
-	drawsprite(0,0)
+ds0:	drawsprite(0,0)
 	
 	
 	check_hw_sp(2)	
@@ -1045,42 +1053,42 @@ hw_draw_sprite:{
 	
 
 	
-	drawsprite(1,1)
+ds1:	drawsprite(1,1)
 
 	
 	check_hw_sp(3)
 	jmp leave
 	
 	
-	drawsprite(2,2)	
+ds2:	drawsprite(2,2)	
 	
 	check_hw_sp(4)	
 	jmp leave
 	
 	
-	drawsprite(3,3)
+ds3:	drawsprite(3,3)
 	
 	check_hw_sp(5)	
 	jmp leave
 	
 	
-	drawsprite(4,4)
+ds4:	drawsprite(4,4)
 	
 	check_hw_sp(6)	
 	jmp leave
 	
 	
-	drawsprite(5,5)
+ds5:	drawsprite(5,5)
 	
 	check_hw_sp(7)	
 	jmp leave
 		
-	drawsprite(6,6)
+ds6:	drawsprite(6,6)
 	
 	check_hw_sp(8)	
 	jmp leave
 		
-	drawsprite(7,7)	
+ds7:	drawsprite(7,7)	
 	
 	check_hw_sp(9)	
 	jmp leave

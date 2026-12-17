@@ -7,12 +7,16 @@
 	FINE: yfine = $d011 bits 0-2 (3 = at rest). The main loop sets d011v;
 	IRQ1 latches it into d011f at the top of the frame and every raster IRQ
 	writes d011f, so the scroll never changes in the middle of a frame.
-	COARSE: when yfine goes 7 -> 0 the playfield (rows 0-24, columns of the
-	playfield, screen and colour RAM) moves one row down in the lower
-	border (scroll_sync, unrolled code at $b000 / $c000) and the new top
-	row comes from a buffer filled before (nr_chr / nr_col). The bullets are
-	taken off the screen before the move (they are drawn again at their
-	place). Empty cells are the backdrop (chars.asm), a far layer that
+	COARSE: TWO SCREENS. While the fine scroll goes on, the hidden screen
+	gets the shown one a row down, a few rows a frame (pf_copy_step:
+	whatever changes the shown one meanwhile goes there too, put_back,
+	chars.asm). When yfine goes 7 -> 0 the bullets come off the screen,
+	the copy is finished if it is not, the new top row (nr_chr) goes into
+	the hidden screen, and in the lower border the screens swap
+	(scroll_sync, scr_flip: $d018, the sprite pointers, the tables of the
+	rows) and the colour RAM, one for both, moves a row down (unrolled,
+	only where a super tile begins: scroll_move.asm). So the width costs
+	no race with the beam. Empty cells are the backdrop (chars.asm), a far layer that
 	moves on its own.
 
 	The map is read from the bottom up: the first row to come in at the
@@ -51,6 +55,7 @@ scroll_reset: {
 scroll_reset_play: {
 	lda #$10
 	sta d011_base
+	jsr screen_front0
 	lda #0
 	sta sc_on
 	sta sc_coarse
@@ -78,19 +83,17 @@ empty_colour: {
 // the playfield's colour RAM: all empty, and rc to match
 pf_colour_init: {
 	jsr empty_colour
-	ldx #25*PF_TILES-1
+	ldx #25*PF_TILES                // (up to 255 entries: not bpl)
 !:
-	sta rc,x
+	sta rc-1,x
 	dex
-	bpl !-
+	bne !-
 	sta pc_v
 	ldx #24
 row:
 	lda scr_lo,x
 	sta zp_col
-	lda scr_hi,x
-	clc
-	adc #COL_DELTA
+	lda col_hi,x
 	sta zp_col+1
 	ldy #COL_LEFT
 	lda pc_v
@@ -252,6 +255,7 @@ scroll_update: {
 	jsr next_row                    // 7 -> 0: one row down
 	jsr bullets_hide
 	jsr ebullets_hide
+	jsr pf_copy_rest                // (if the frames were not enough)
 	inc sc_coarse
 	rts
 fine:
@@ -364,12 +368,22 @@ nr_tmp:	.byte 0
 
 /*
 	End of the main loop: a move waits for the lower border, then the
-	playfield goes one row down with the fine scroll back to 0.
+	screens swap with the fine scroll back to 0. nowait: at once (the
+	test flag :starttime, fast_forward).
 */
 scroll_sync: {
 	lda sc_coarse
-	bne wait
+	bne !+
 	rts
+!:
+	lda #1
+	.byte $2c                       // bit abs: skip the next lda #
+nowait:
+	lda #0
+	sta ss_wait
+	jsr pf_row0                     // the new top row, hidden
+	lda ss_wait
+	beq now
 wait:
 	lda $d011
 	bmi now
@@ -381,14 +395,166 @@ now:
 	sta d011v                       // frames to come
 	sta d011f
 	sta $d011
+	jsr scr_flip
 	lda bg_par                      // rows one down: the backdrop's halves
 	eor #1
 	sta bg_par
 	jsr bg_phase                    // the backdrop for fine scroll 0
-	jsr shift_rows
+	jsr shift_colours
 	jsr turrets_shift
 	lda #0
 	sta sc_coarse
+	sta cp_row                      // the next copy
+	rts
+}
+ss_wait:	.byte 0
+
+/*
+	TWO SCREENS: SCREEN ($8400, the first: title, texts) and SCREEN2
+	($8000). scr_front: the one shown (1: SCREEN2).
+*/
+.var CP_ROWS = 4                        // rows copied a frame (24: 6 frames)
+scr_front:	.byte 0
+cp_row:	.byte 0                         // next row of the shown screen to copy
+cp_n:	.byte 0
+
+// every frame while the map scrolls: CP_ROWS rows of the copy
+pf_copy_step: {
+	lda sc_on
+	beq out
+	lda #CP_ROWS
+	sta cp_n
+loop:
+	lda cp_row
+	cmp #24
+	bcs out
+	jsr pf_copy_row
+	inc cp_row
+	dec cp_n
+	bne loop
+out:
+	rts
+}
+// the copy to its end
+pf_copy_rest: {
+	lda cp_row
+	cmp #24
+	bcs out
+	jsr pf_copy_row
+	inc cp_row
+	jmp pf_copy_rest
+out:
+	rts
+}
+// A = row (0-23) of the shown screen into the hidden one, a row down
+pf_copy_row: {
+	tax
+	ldy cp_y,x
+	lda cp_blk,x
+	ldx scr_front
+	beq !+
+	ora #4
+!:
+	tax
+	lda cp_lo,x
+	sta go+1
+	lda cp_hi,x
+	sta go+2
+go:	jmp $ffff
+}
+cp_y:	.fill 24, mod(i,6)*40
+cp_blk:	.fill 24, floor(i/6)
+
+// nr_chr: the hidden screen's top row
+pf_row0: {
+	ldx #PF_W-1
+	lda scr_front
+	bne s1
+!:
+	lda nr_chr,x
+	sta SCREEN2+COL_LEFT,x
+	dex
+	bpl !-
+	rts
+s1:
+!:
+	lda nr_chr,x
+	sta SCREEN+COL_LEFT,x
+	dex
+	bpl !-
 	rts
 }
 
+// the hidden screen is shown: $d018, the sprite pointers (the multiplexer
+// writes them at ds0-7.ptr, game.asm: both screens have them), the rows
+scr_flip: {
+	php
+	sei
+	lda scr_front
+	eor #1
+	sta scr_front
+	tax
+	lda d018_tab,x
+	sta $d018
+	lda ptr_hi_tab,x
+	sta hw_draw_sprite.ds0.ptr+2
+	sta hw_draw_sprite.ds1.ptr+2
+	sta hw_draw_sprite.ds2.ptr+2
+	sta hw_draw_sprite.ds3.ptr+2
+	sta hw_draw_sprite.ds4.ptr+2
+	sta hw_draw_sprite.ds5.ptr+2
+	sta hw_draw_sprite.ds6.ptr+2
+	sta hw_draw_sprite.ds7.ptr+2
+	cpx #0
+	beq to0
+	ldy #7
+!:
+	lda SCREEN+$3f8,y
+	sta SCREEN2+$3f8,y
+	dey
+	bpl !-
+	bmi rows
+to0:
+	ldy #7
+!:
+	lda SCREEN2+$3f8,y
+	sta SCREEN+$3f8,y
+	dey
+	bpl !-
+rows:
+	plp
+	ldx #24
+!:
+	lda scr_hi,x
+	eor #>(SCREEN^SCREEN2)
+	sta scr_hi,x
+	dex
+	bpl !-
+	ldx #23
+!:
+	lda bk_hi,x
+	eor #>(SCREEN^SCREEN2)
+	sta bk_hi,x
+	dex
+	bpl !-
+	rts
+}
+d018_tab:	.byte $18, $08              // screen +$0400 / +$0000, chars +$2000
+ptr_hi_tab:	.byte >(SCREEN+$3f8), >(SCREEN2+$3f8)
+
+// the first screen shown (title, texts): the second one copied into it
+screen_front0: {
+	lda scr_front
+	beq out
+	ldy #0
+!:
+	.for (var p=0;p<4;p++) {
+		lda SCREEN2+p*$100,y
+		sta SCREEN+p*$100,y
+	}
+	iny
+	bne !-
+	jmp scr_flip
+out:
+	rts
+}

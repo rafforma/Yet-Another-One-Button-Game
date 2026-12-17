@@ -512,10 +512,10 @@ class TilesTab(ttk.Frame):
     def draw_info(self):
         t = self.tile()
         others = [x for i, x in enumerate(self.tiles()) if i != self.sel]
-        seen = {ld.EMPTY_KEY}
+        seen = {ld.EMPTY_KEY, ld.HOLE_KEY}
         for x in others:
             seen.update(ld.tile_keys(x))
-        mine = set(ld.tile_keys(t)) - {ld.EMPTY_KEY}
+        mine = set(ld.tile_keys(t)) - {ld.EMPTY_KEY, ld.HOLE_KEY}
         new = len(mine - seen)
         used = [s["name"] for s in self.ed.project["sections"]
                 if any(t["name"] in r for r in s["rows"])]
@@ -1489,7 +1489,7 @@ PALETTE = [
                     ("│ line", "p_line", {"n": 4, "dt": 30}),
                     ("╲ sweep", "p_sweep", {"model": "SKULL", "n": 6, "dt": 12}),
                     ("∴ rain", "p_rain2", {"model": "SKULL", "n": 10, "dt": 30}),
-                    ("═ row", "p_row", {"model": "EYE", "lanes": [4, 12]}),
+                    ("═ row", "p_row", {"model": "EYE", "lanes": [6, 14]}),
                     ("↘ swoop", "p_swoop", {"n": 6, "dt": 16}),
                     ("☠ boss", "boss", {})]),
 ]

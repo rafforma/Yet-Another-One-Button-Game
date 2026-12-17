@@ -5,7 +5,7 @@
 	below add events to a list; emitLevel() sorts it by time and writes the
 	timeline the game reads (5 bytes per spawn, $ffff at the end).
 
-	Times are in frames (50 = one second). x positions: use lane(0..17),
+	Times are in frames (50 = one second). x positions: use lane(0..PF_W-3),
 	lane 0 is next to the left wall, lane 17 next to the right wall.
 
 	Keep in mind the hardware: at most 8 sprites on the same raster band,
@@ -40,14 +40,14 @@
 }
 // n enemies in random lanes
 .macro w_rain(L, t, model, n, dt) {
-	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(18)))
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(PF_W-2)))
 }
 // several enemies at the same moment (list of lanes)
 .macro w_row(L, t, model, lanes) {
 	.for (var i=0;i<lanes.size();i++) ev(L, t, model, lane(lanes.get(i)))
 }
 .macro w_boss(L, t) {
-	ev(L, t, MODEL_BOSS_TL, lane(5))
+	ev(L, t, MODEL_BOSS_TL, lane(PF_W/2-5))
 }
 
 /*
@@ -64,7 +64,7 @@
 }
 // random lanes, polarity alternating
 .macro p_rain2(L, t, model, n, dt) {
-	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(18))+mod(i,2))
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(PF_W-2))+mod(i,2))
 }
 .macro p_row(L, t, model, lanes, pol) {
 	.for (var i=0;i<lanes.size();i++) ev(L, t, model, lane(lanes.get(i))+pol)
@@ -72,7 +72,7 @@
 // a string of n swoopers from the left (side 0) or the right (side 1)
 .macro p_swoop(L, t, side, n, dt, pol) {
 	.var m = side==0 ? MODEL_SWOOP_L : MODEL_SWOOP_R
-	.var x = side==0 ? lane(3) : lane(12)
+	.var x = side==0 ? lane(PF_W/2-7) : lane(PF_W/2+2)
 	.for (var i=0;i<n;i++) ev(L, t+i*dt, m, x+pol)
 }
 

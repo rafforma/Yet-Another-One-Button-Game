@@ -1334,7 +1334,7 @@ step:
 	jsr scroll_update
 	lda sc_coarse
 	beq loop
-	jsr scroll_sync.now             // the move, without waiting for the border
+	jsr scroll_sync.nowait          // the move, without waiting for the border
 	jmp loop
 done:
 	dec ff_on
