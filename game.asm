@@ -472,6 +472,7 @@ flashdone:
 	jsr scroll_update
 	jsr draw_power
 	jsr scroll_sync                 // playfield: the move in the lower border
+	jsr bg_merge                    // the backdrop in the holes of the tiles
 	
 .if (flagpause) {
 	lda pause

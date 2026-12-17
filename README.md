@@ -20,8 +20,8 @@
 > moves on its own, slower than the map and also when it stands still:
 > parallax. It shows through the holes of the tiles too: at each level's
 > start `bg_gen` writes code (at $a800) that merges it into the level's
-> characters, and every frame the rows whose backdrop row changed run
-> again. Sections carry destructible turrets
+> characters, and every frame the main loop runs again the rows whose
+> backdrop row changed (not the IRQ at the top: the sprites are set there). Sections carry destructible turrets
 > (`turrets.asm`): 2x2-character ones stamped on the map, which leave a
 > wreck, or sprites that follow the scroll; each type has its life, fire
 > (none, straight, aimed, fans of 3 / 5), rate and points.
