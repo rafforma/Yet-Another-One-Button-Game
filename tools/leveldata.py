@@ -363,6 +363,46 @@ SWOOP_PATH = [(20, 0, 2), (16, 1, 2), (24, 2, 1), (16, 1, 0), (10, 0, 1), (1, -1
 SINE = [int(round(52 * __import__("math").sin(i * 2 * __import__("math").pi / 256))) for i in range(256)]
 
 
+def schedule_sections(events, project, tpf):
+    """when every section event really scrolls (scroll.asm scroll_start):
+    {id(event): (start, rows end, scroll end) in frames, or None: ignored}.
+    One arriving while the rows of another are still coming waits and
+    comes right after them; while the other only scrolls out, at once."""
+    rows = {s["name"]: len(s["rows"]) for s in project["sections"]}
+    out = {}
+    cur = None                          # [start, rows end, end, event]
+    pending = None
+    for ev in sorted((e for e in events if e["type"] == "section"), key=lambda e: e["t"]):
+        f = ev["t"] / tpf
+        while True:                     # what happened before f
+            if pending and cur and cur[1] <= f:
+                s = cur[1]
+                n = rows.get(pending["section"], 0) * 64
+                out[id(cur[3])] = (cur[0], cur[1], cur[1])          # its tail cut
+                cur = [s, s + n, s + n + SCR_TAIL * 16, pending]
+                out[id(pending)] = tuple(cur[:3])
+                pending = None
+                continue
+            break
+        n = rows.get(ev["section"], 0) * 64
+        if cur is None or f >= cur[1]:
+            if cur is not None and f < cur[2]:
+                out[id(cur[3])] = (cur[0], cur[1], f)              # tail cut
+            cur = [f, f + n, f + n + SCR_TAIL * 16, ev]
+            out[id(ev)] = tuple(cur[:3])
+        elif pending is None:
+            pending = ev
+            out[id(ev)] = "wait"
+        else:
+            out[id(ev)] = None
+    if pending and cur:
+        s = cur[1]
+        n = rows.get(pending["section"], 0) * 64
+        out[id(cur[3])] = (cur[0], cur[1], cur[1])
+        out[id(pending)] = (s, s + n, s + n + SCR_TAIL * 16)
+    return out
+
+
 def lane(k):
     return 120 + k * 8
 

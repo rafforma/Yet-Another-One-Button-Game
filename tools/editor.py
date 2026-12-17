@@ -1277,12 +1277,12 @@ class LevelsTab(ttk.Frame):
         if self.which.get() == "short" and not self.level().get("short"):
             exp = []
         out = []
-        sec_rows = {s["name"]: len(s["rows"]) for s in self.ed.project["sections"]}
+        self.sched = ld.schedule_sections(self.events(), self.ed.project, self.tpf())
         for ev, spawns in zip(self.events(), exp):
             f0 = self.t2f(ev["t"])
             if ev["type"] == "section":
-                rows = sec_rows.get(ev["section"], 0)
-                out.append((ev, f0, f0 + ld.section_frames(rows), spawns))
+                sc = self.sched.get(id(ev))
+                out.append((ev, f0, sc[2] if sc else f0, spawns))
             else:
                 last = max(self.t2f(s[0]) for s in spawns) if spawns else f0
                 out.append((ev, f0, last, spawns))
@@ -1318,23 +1318,35 @@ class LevelsTab(ttk.Frame):
                               fill="#60607a", font=("TkDefaultFont", 7))
         c.create_text(X0 + pw / 2, self.Y(0) + 14, text="▲ inizio del livello", fill="#9a9ab8")
 
-        busy = []                                       # sections: map and scroll span
-        for i, (ev, f0, f1, spawns) in enumerate(lay):
+        for i, (ev, f0, f1, spawns) in enumerate(lay):  # sections: where they really scroll
             if ev["type"] != "section":
                 continue
             tag = f"ev{i}"
-            clash = any(a < f1 and f0 < b for a, b in busy)
-            busy.append((f0, f1))
+            sc = self.sched.get(id(ev))
+            x = X0 + pw + 6
+            if not sc:                                  # a third one at once: ignored
+                y = self.Y(f0)
+                c.create_rectangle(X0, y - 10, X0 + pw, y + 10, fill="#601818",
+                                   outline="#e04040", tags=(tag, "ev"))
+                c.create_text(X0 + pw / 2, y, text=f"⚠ {ev['section']}: ignorata (troppe insieme)",
+                              fill="white", font=("TkDefaultFont", 8), tags=(tag, "ev"))
+                continue
+            s0, s1, s2 = sc
             try:
                 img = self.section_img(ev["section"])
-                c.create_image(X0, self.Y(f0), image=img, anchor="sw", tags=(tag, "ev"))
+                c.create_image(X0, self.Y(s0), image=img, anchor="sw", tags=(tag, "ev"))
             except StopIteration:
                 pass
-            x = X0 + pw + 6
-            c.create_rectangle(x, self.Y(f1), x + 6, self.Y(f0),
-                               fill="#e04040" if clash else "#3a8ee6", outline="", tags=(tag, "ev"))
-            c.create_text(x + 10, self.Y(f0) - 4, text=("⚠ " if clash else "") + ev["section"],
-                          anchor="sw", fill="#e04040" if clash else "#80b0f0",
+            c.create_rectangle(x, self.Y(s2), x + 6, self.Y(s0), fill="#3a8ee6", outline="",
+                               tags=(tag, "ev"))
+            label = ev["section"]
+            if s0 > f0 + 1:                             # waited: joined to the one before
+                label += " (in coda)"
+                c.create_line(x + 3, self.Y(f0), x + 3, self.Y(s0), fill="#80b0f0",
+                              dash=(2, 2), tags=(tag, "ev"))
+                c.create_oval(x, self.Y(f0) - 3, x + 6, self.Y(f0) + 3, outline="#80b0f0",
+                              tags=(tag, "ev"))
+            c.create_text(x + 10, self.Y(s0) - 4, text=label, anchor="sw", fill="#80b0f0",
                           font=("TkDefaultFont", 8), tags=(tag, "ev"))
         for i, (ev, f0, f1, spawns) in enumerate(lay):  # enemies, trails
             if ev["type"] == "section":

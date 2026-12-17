@@ -36,6 +36,7 @@ sc_k:	.byte 0                        // character row inside the super tile (3..
 sc_lo:	.byte 0                        // map row being read
 sc_hi:	.byte 0
 sc_coarse:	.byte 0                    // a move waits for the lower border
+sc_next:	.byte 0                    // section waiting + 1 (0: none)
 nr_chr:	.fill 16, 32                   // the next top row
 nr_col:	.fill 16, 0
 
@@ -52,6 +53,7 @@ scroll_reset_play: {
 	lda #0
 	sta sc_on
 	sta sc_coarse
+	sta sc_next
 	lda #3
 	sta yfine
 	ora d011_base
@@ -149,12 +151,22 @@ next:
 }
 
 /*
-	A = section: start scrolling it into view (ignored while another one
-	is still scrolling)
+	A = section: start scrolling it into view. While the rows of another
+	one are still coming it waits (one only) and comes right after them,
+	joined; while the other one only scrolls out, it starts at once.
 */
 scroll_start: {
 	ldy sc_on
-	bne out
+	beq load
+	ldy sc_rows
+	beq load                        // the other one's tail: at once
+	ldy sc_next
+	bne out                         // a third one: ignored
+	clc
+	adc #1
+	sta sc_next
+	rts
+load:
 	tay
 	lda section_lo,y                // last row: lo + (rows-1)*4
 	sta sc_lo
@@ -227,6 +239,15 @@ out:
 next_row: {
 	lda sc_rows
 	bne map
+	lda sc_next                     // a section waiting: joined to this one
+	beq empty
+	sec
+	sbc #1
+	ldy #0
+	sty sc_next
+	jsr scroll_start.load
+	jmp map
+empty:
 	jsr empty_colour
 	ldx #15
 !:
