@@ -260,23 +260,29 @@ def pack_chars(tiles, extra=()):
     codes = {bytes(8): CH_BG}
     chars, st = [], []
 
+    over = []                                   # past the free codes: counted only
+
+    def fresh(key, data):
+        if len(chars) >= len(FREE):
+            over.append(key)
+            codes[key] = None
+        else:
+            codes[key] = FREE[len(chars)]
+            chars.append((FREE[len(chars)], data))
+
     def code(data):
         if data not in codes:
-            if len(chars) >= len(FREE):
-                raise ValueError(f"too many characters ({len(FREE)} free)")
-            codes[data] = FREE[len(chars)]
-            chars.append((FREE[len(chars)], data))
+            fresh(data, data)
         return codes[data]
     for t in tiles:
         st.append([code(d) for d in tile_cells(t["pixels"])])
     for d in extra:
         if isinstance(d, tuple):                # a code of its own
-            if len(chars) >= len(FREE):
-                raise ValueError(f"too many characters ({len(FREE)} free)")
-            codes[d[0]] = FREE[len(chars)]
-            chars.append((FREE[len(chars)], d[1]))
+            fresh(d[0], d[1])
         else:
             code(d)
+    if over:
+        raise ValueError(f"too many characters: {len(chars) + len(over)} of {len(FREE)}")
     return chars, st, codes
 
 
@@ -328,9 +334,21 @@ def check(project):
     if len(b["pixels"]) != BG_H or any(len(r) != BG_W or set(r) - set("0123") for r in b["pixels"]) \
             or not 0 <= int(b["speed"]) <= 255:
         errs.append(f"backdrop: {BG_H} rows of {BG_W} digits 0-3, speed 0-255")
-    for n, (name, c) in enumerate(char_counts(project), 1):
-        if c is None:
-            errs.append(f"level {n}: too many characters ({len(FREE)} free)")
+    supers, sec_rows = super_tiles(project)
+    for n, lv in enumerate(project["levels"], 1):
+        try:
+            level_charset(project, lv, supers, sec_rows)
+        except ValueError as e:
+            parts = []
+            for name in sorted(level_sections(lv)):
+                try:
+                    one = len(level_charset(project, {"events": [
+                        {"type": "section", "section": name}]}, supers, sec_rows)[0])
+                except ValueError:
+                    one = "> " + str(len(FREE))
+                parts.append(f"{name} {one}")
+            errs.append(f"level {n}: {e} ({', '.join(parts)}; the ones they share "
+                        "count once)")
     if not errs:
         for n, m in enumerate(merge_counts(project), 1):
             if m and m[0] > MERGE_BUF:
