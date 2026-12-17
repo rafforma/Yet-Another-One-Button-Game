@@ -48,8 +48,8 @@
 .var WAVE_Y0    = 30               // paths start above the screen
 .var GROUND     = 213            // y where enemies and pickups land
 .var PLAYER_Y   = 222
-.var PLAY_MIN_X = 120            // inside of the walls
-.var PLAY_MAX_X = 224            // for 24 pixel wide objects
+.var PLAY_MIN_X = COL_LEFT*8+24  // inside of the walls (sprite x)
+.var PLAY_MAX_X = (COL_RIGHT+1)*8 // for 24 pixel wide objects
 
 /*
 	model definitions: modelDef(type, first frame, last frame (exclusive),
@@ -937,7 +937,7 @@ no_l:
 	lsr
 	bcc !+
 	lda sprite_pos_x_lo,y
-	cmp #PLAY_MIN_X+112
+	cmp #PLAY_MIN_X+PF_W*8-16
 	bcs !+
 	lda #SHIP_SPEED
 	sta sprite_dir_x,y
@@ -1374,7 +1374,7 @@ hud_spawn: {
 	jsr model_alloc
 	sta hud_ids
 	tay
-	lda #24+13*8
+	lda #24+(COL_LEFT+1)*8
 	sta sprite_pos_x_lo,y
 	lda #HUD_Y
 	sta sprite_pos_y_lo,y
@@ -1390,7 +1390,7 @@ hud_spawn: {
 	jsr model_alloc
 	sta hud_ids+2
 	tay
-	lda #24+20*8-12                 // centred between the two
+	lda #(24+(COL_LEFT+1)*8 + 24+27*8-24 + 24)/2-12   // centred between the two
 	sta sprite_pos_x_lo,y
 	lda #HUD_Y
 	sta sprite_pos_y_lo,y

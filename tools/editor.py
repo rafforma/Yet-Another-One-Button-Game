@@ -1092,7 +1092,7 @@ class SectionsTab(ttk.Frame):
 
         mid = ttk.Frame(self, padding=(10, 0))
         mid.pack(side="left", fill="y")
-        self.cv = tk.Canvas(mid, width=24 + 4 * 32 * self.SC, height=700, bg="#202020",
+        self.cv = tk.Canvas(mid, width=24 + ld.SEC_W * 32 * self.SC, height=700, bg="#202020",
                             highlightthickness=0)
         sb = ttk.Scrollbar(mid, orient="vertical", command=self.cv.yview)
         self.cv.configure(yscrollcommand=sb.set)
@@ -1159,10 +1159,10 @@ class SectionsTab(ttk.Frame):
             for x, n in enumerate(r):
                 self.cv.create_image(24 + x * size, yy, image=self.ed.tile_photo(n, self.SC),
                                      anchor="nw")
-        self.cv.create_rectangle(23, self.row * size, 24 + 4 * size, (self.row + 1) * size,
+        self.cv.create_rectangle(23, self.row * size, 24 + ld.SEC_W * size, (self.row + 1) * size,
                                  outline="#ff8000")
         self.draw_turrets(s)
-        self.cv.configure(scrollregion=(0, 0, 24 + 4 * size, len(s["rows"]) * size))
+        self.cv.configure(scrollregion=(0, 0, 24 + ld.SEC_W * size, len(s["rows"]) * size))
         fr = ld.section_frames(len(s["rows"]))
         self.info.config(text=f"{len(s['rows'])} righe di tile = {len(s['rows']) * 4} di "
                               f"caratteri.\nScorre per {fr} frame ({fr / 50:.1f} s), "
@@ -1189,7 +1189,7 @@ class SectionsTab(ttk.Frame):
             x, y = 24 + tu["col"] * c, tu["row"] * c
             pol = 1 if tu.get("pol") == "DARK" else 0
             base = self.ed.tile_by_name(s["rows"][min(len(s["rows"]) - 1, tu["row"] // 4)]
-                                        [min(3, tu["col"] // 4)])
+                                        [min(ld.SEC_W - 1, tu["col"] // 4)])
             self.cv.create_image(x, y, image=self.turret_img(tt, pol, base["colour"]),
                                  anchor="nw")
             w, h = ld.turret_size(tt["kind"])
@@ -1271,7 +1271,7 @@ class SectionsTab(ttk.Frame):
         if not s or e.x < 24:
             return None
         col, row = (e.x - 24) // c, int(self.cv.canvasy(e.y)) // c
-        if 0 <= col < 16 and 0 <= row < len(s["rows"]) * 4:
+        if 0 <= col < ld.PF_COLS and 0 <= row < len(s["rows"]) * 4:
             return col, row
         return None
 
@@ -1292,7 +1292,7 @@ class SectionsTab(ttk.Frame):
             return
         s = self.section()
         w, h = ld.turret_size(tt["kind"])
-        col = min(p[0], 16 - w)
+        col = min(p[0], ld.PF_COLS - w)
         row = min(p[1], len(s["rows"]) * 4 - h)
         if row < 0:
             return
@@ -1316,7 +1316,7 @@ class SectionsTab(ttk.Frame):
         x, y = p
         self.row = y
         s = self.section()
-        if 0 <= x < 4 and s["rows"][y][x] != self.brush:
+        if 0 <= x < ld.SEC_W and s["rows"][y][x] != self.brush:
             if not self.stroke:
                 self.ed.push_undo()
                 self.stroke = True
@@ -1335,7 +1335,7 @@ class SectionsTab(ttk.Frame):
                 self.draw_map()
             return
         p = self.at(e)
-        if p and 0 <= p[0] < 4:
+        if p and 0 <= p[0] < ld.SEC_W:
             self.brush = self.section()["rows"][p[1]][p[0]]
             self.draw_palette()
 
@@ -1351,7 +1351,7 @@ class SectionsTab(ttk.Frame):
                   for i, r in enumerate(s["rows"])]
         f(packed)
         if not packed:
-            packed.append([["empty"] * 4, []])
+            packed.append([["empty"] * ld.SEC_W, []])
         s["rows"] = [p[0] for p in packed]
         s["turrets"] = [dict(t, row=t["row"] + 4 * i) for i, p in enumerate(packed) for t in p[1]]
         self.ed.changed(tiles=True)
@@ -1359,7 +1359,7 @@ class SectionsTab(ttk.Frame):
 
     def insert(self, below):
         def f(rows):
-            rows.insert(self.row + below, [["empty"] * 4, []])
+            rows.insert(self.row + below, [["empty"] * ld.SEC_W, []])
             self.row += below
         self.edit_rows(f)
 
@@ -1398,7 +1398,7 @@ class SectionsTab(ttk.Frame):
             tiles, tur = rows[self.row]
             for t in tur:
                 w = ld.turret_size(types[t["type"]]["kind"])[0] if t["type"] in types else 1
-                t["col"] = 16 - w - t["col"]
+                t["col"] = ld.PF_COLS - w - t["col"]
             rows[self.row] = [[twin(n) for n in tiles[::-1]], tur]
         self.edit_rows(f)
 
@@ -1409,7 +1409,7 @@ class SectionsTab(ttk.Frame):
         name = ask_name(self, "Nuova sezione", unique("section", self.names()), self.names())
         if name:
             self.ed.push_undo()
-            self.sections().append({"name": name, "rows": [["empty"] * 4 for _ in range(4)]})
+            self.sections().append({"name": name, "rows": [["empty"] * ld.SEC_W for _ in range(4)]})
             self.sel = len(self.sections()) - 1
             self.ed.changed()
             self.reload()
@@ -1489,12 +1489,12 @@ PALETTE = [
                     ("│ line", "p_line", {"n": 4, "dt": 30}),
                     ("╲ sweep", "p_sweep", {"model": "SKULL", "n": 6, "dt": 12}),
                     ("∴ rain", "p_rain2", {"model": "SKULL", "n": 10, "dt": 30}),
-                    ("═ row", "p_row", {"model": "EYE", "lanes": [2, 10]}),
+                    ("═ row", "p_row", {"model": "EYE", "lanes": [4, 12]}),
                     ("↘ swoop", "p_swoop", {"n": 6, "dt": 16}),
                     ("☠ boss", "boss", {})]),
 ]
 LABELS = {"t": "tempo (tick)", "model": "nemico", "pat": "traiettoria", "n": "quanti",
-          "dt": "intervallo (tick)", "k": "corsia (0-13)", "lanes": "corsie",
+          "dt": "intervallo (tick)", "k": f"corsia (0-{ld.LANE_MAX})", "lanes": "corsie",
           "dph": "sfasamento", "pol": "colore", "k0": "prima corsia",
           "dk": "passo corsie", "side": "lato", "section": "sezione"}
 
@@ -1589,7 +1589,7 @@ class LevelsTab(ttk.Frame):
         self.speed_lbl.pack(side="left")
         body = ttk.Frame(mid)
         body.pack(fill="y", expand=True)
-        self.cv = tk.Canvas(body, width=X0 + 256 + 80, bg="#14141e", highlightthickness=0)
+        self.cv = tk.Canvas(body, width=X0 + ld.PF_COLS * 16 + 80, bg="#14141e", highlightthickness=0)
         sb = ttk.Scrollbar(body, orient="vertical", command=self.cv.yview)
         self.cv.configure(yscrollcommand=sb.set)
         self.cv.pack(side="left", fill="y", expand=True)
@@ -1865,7 +1865,7 @@ class LevelsTab(ttk.Frame):
         if "k0" in ev:
             ev["k0"] = lane
         if kind == "p_swoop":
-            ev["side"] = 0 if lane < 6.5 else 1
+            ev["side"] = 0 if lane < ld.LANE_MAX / 2 else 1
         self.ed.push_undo()
         self.events().append(ev)
         self.selected = [ev]
@@ -1880,11 +1880,11 @@ class LevelsTab(ttk.Frame):
 
     def X(self, sx):
         """sprite x -> canvas x"""
-        return X0 + (sx - 120) * 2 * self.zoom.get()
+        return X0 + (sx - ld.PLAY_MIN_X) * 2 * self.zoom.get()
 
     def lane_at(self, cx):
         px = (cx - X0) / (2 * self.zoom.get()) - 12      # sprite left edge, playfield px
-        return clean(min(13, max(0, round(px / 4) / 2)))
+        return clean(min(ld.LANE_MAX, max(0, round(px / 4) / 2)))
 
     @staticmethod
     def snap_t(t):
@@ -1934,13 +1934,13 @@ class LevelsTab(ttk.Frame):
         end = max([b for _, _, b, _ in lay] + [0])
         self.total_f = end + HEADROOM
         self.total_h = TOP + self.total_f * z + 40
-        width = X0 + 256 * z + 90
+        width = X0 + ld.PF_COLS * 16 * z + 90
         c.configure(scrollregion=(0, 0, width, self.total_h), width=max(width, 300))
-        pw = 128 * 2 * z
+        pw = ld.PF_COLS * 16 * z
         bg = ld.C64[ld.THEMES[self.ed.theme.get()][1][ld.BG_IDX]]
         c.create_rectangle(X0, 0, X0 + pw, self.total_h, fill=hexrgb(tuple(v // 2 for v in bg)),
                            outline="", tags="bg")
-        for k in range(14):                             # lane centres
+        for k in range(ld.LANE_MAX + 1):                # lane centres
             x = self.X(ld.lane(k) + 12)
             c.create_line(x, 0, x, self.total_h, fill="#262640", tags="bg")
         step = 50 if z >= 0.75 else 100
@@ -2114,12 +2114,12 @@ class LevelsTab(ttk.Frame):
         for s, o in self.orig:
             s["t"] = max(0, o["t"] + dt)
             if "k" in s:
-                s["k"] = clean(min(13, max(0, o["k"] + dl)))
+                s["k"] = clean(min(ld.LANE_MAX, max(0, o["k"] + dl)))
             if "k0" in s:
-                s["k0"] = clean(min(13, max(0, o["k0"] + dl)))
+                s["k0"] = clean(min(ld.LANE_MAX, max(0, o["k0"] + dl)))
             if "lanes" in s:
                 lanes = [clean(x + dl) for x in o["lanes"]]
-                if all(0 <= x <= 13 for x in lanes):
+                if all(0 <= x <= ld.LANE_MAX for x in lanes):
                     s["lanes"] = lanes
         self.redraw()
 
@@ -2285,11 +2285,11 @@ class LevelsTab(ttk.Frame):
                 v = int(s)
             elif kind == "lanes":
                 v = [ld_number(x) for x in s.replace(",", " ").split()]
-                if not v or any(not 0 <= x <= 13 for x in v):
+                if not v or any(not 0 <= x <= ld.LANE_MAX for x in v):
                     raise ValueError
             else:
                 v = ld_number(s)
-                if kind == "lane" and not 0 <= v <= 13:
+                if kind == "lane" and not 0 <= v <= ld.LANE_MAX:
                     raise ValueError
         except ValueError:
             self.bell()

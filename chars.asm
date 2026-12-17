@@ -9,8 +9,7 @@
 .var CHARSET     = bank+$2000
 .var SCR_TOP     = 0                 // first row of the scrolling playfield
 .var SCREEN      = bank+$0400
-.var COL_LEFT    = 12                // first / last playfield column
-.var COL_RIGHT   = 27
+                                    // PF_TILES, PF_W, COL_LEFT, COL_RIGHT: game.asm
 
 .var CH_BG       = $e0               // $e0-$e3: the backdrop (tools/leveldata.py:
                                     // the same); $e4-$e7 free
@@ -226,7 +225,7 @@ draw_walls: {
 	clc
 	adc #COL_DELTA
 	sta zp_col+1
-	ldy #10
+	ldy #COL_LEFT-2
 	lda #$a0
 	sta (zp_scr),y
 	lda tm+2
@@ -236,7 +235,7 @@ draw_walls: {
 	sta (zp_scr),y
 	lda tm+7
 	sta (zp_col),y
-	ldy #28
+	ldy #COL_RIGHT+1
 	lda #CH_WALL_R
 	sta (zp_scr),y
 	lda tm+7

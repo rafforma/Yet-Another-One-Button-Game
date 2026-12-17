@@ -38,8 +38,8 @@ sc_lo:	.byte 0                        // map row being read
 sc_hi:	.byte 0
 sc_coarse:	.byte 0                    // a move waits for the lower border
 sc_next:	.byte 0                    // section waiting + 1 (0: none)
-nr_chr:	.fill 16, 32                   // the next top row
-nr_col:	.fill 16, 0
+nr_chr:	.fill PF_W, 32                 // the next top row
+nr_col:	.fill PF_W, 0
 
 // title: 25 rows. Playing: 24 rows (scroll_reset_play), so that the
 // border hides the ragged edges of the scrolling playfield (the top and
@@ -66,7 +66,7 @@ d011_base:	.byte $18                   // DEN, and RSEL (25 rows) or not
 
 // colour of every row for each group of 4 columns (a super tile wide):
 // the move writes colour RAM only where it changes (scroll_move.asm)
-rc:	.fill 25*4, 0
+rc:	.fill 25*PF_TILES, 0
 
 // A = colour RAM of the empty super tile (multicolour)
 empty_colour: {
@@ -78,7 +78,7 @@ empty_colour: {
 // the playfield's colour RAM: all empty, and rc to match
 pf_colour_init: {
 	jsr empty_colour
-	ldx #25*4-1
+	ldx #25*PF_TILES-1
 !:
 	sta rc,x
 	dex
@@ -198,7 +198,7 @@ scroll_start: {
 load:
 	tay
 	jsr turrets_section
-	lda section_lo,y                // last row: lo + (rows-1)*4
+	lda section_lo,y                // last row: lo + (rows-1)*PF_TILES
 	sta sc_lo
 	lda section_hi,y
 	sta sc_hi
@@ -206,8 +206,11 @@ load:
 	sta sc_rows
 	sec
 	sbc #1
-	asl
-	asl
+	sta nr_tmp
+	.for (var i=1;i<PF_TILES;i++) {  // (rows-1)*PF_TILES < 256: leveldata.py checks
+		clc
+		adc nr_tmp
+	}
 	clc
 	adc sc_lo
 	sta sc_lo
@@ -279,13 +282,13 @@ next_row: {
 	jmp map
 empty:
 	jsr empty_colour
-	ldx #15
+	ldx #PF_W-1
 !:
 	sta nr_col,x
 	dex
 	bpl !-
 	dec sc_tail
-	ldx #15
+	ldx #PF_W-1
 	lda #CH_BG
 !:
 	sta nr_chr,x
@@ -329,7 +332,7 @@ tile:
 	clc
 	adc #4
 	tax
-	cpx #16
+	cpx #PF_W
 	bne tile
 	jsr turrets_row                 // turrets with their top in this row
 	dec sc_rows
@@ -339,7 +342,7 @@ tile:
 	sta sc_k
 	lda sc_lo
 	sec
-	sbc #4
+	sbc #PF_TILES
 	sta sc_lo
 	bcs back
 	dec sc_hi
@@ -348,7 +351,7 @@ back:                                   // its backdrop cells: the half of row 0
 	eor #1
 	asl
 	sta bg_h
-	ldy #15
+	ldy #PF_W-1
 !:
 	lda nr_chr,y
 	jsr bg_fix

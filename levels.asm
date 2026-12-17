@@ -5,15 +5,15 @@
 	below add events to a list; emitLevel() sorts it by time and writes the
 	timeline the game reads (5 bytes per spawn, $ffff at the end).
 
-	Times are in frames (50 = one second). x positions: use lane(0..13),
-	lane 0 is next to the left wall, lane 13 next to the right wall.
+	Times are in frames (50 = one second). x positions: use lane(0..17),
+	lane 0 is next to the left wall, lane 17 next to the right wall.
 
 	Keep in mind the hardware: at most 8 sprites on the same raster band,
 	so don't spawn more than ~4 enemies on the same row.
 */
 
 .function lane(k) {
-	.return 120 + k*8
+	.return PLAY_MIN_X + k*8
 }
 
 // small deterministic random generator: same levels at every build
@@ -40,14 +40,14 @@
 }
 // n enemies in random lanes
 .macro w_rain(L, t, model, n, dt) {
-	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(14)))
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(18)))
 }
 // several enemies at the same moment (list of lanes)
 .macro w_row(L, t, model, lanes) {
 	.for (var i=0;i<lanes.size();i++) ev(L, t, model, lane(lanes.get(i)))
 }
 .macro w_boss(L, t) {
-	ev(L, t, MODEL_BOSS_TL, lane(3))
+	ev(L, t, MODEL_BOSS_TL, lane(5))
 }
 
 /*
@@ -64,7 +64,7 @@
 }
 // random lanes, polarity alternating
 .macro p_rain2(L, t, model, n, dt) {
-	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(14))+mod(i,2))
+	.for (var i=0;i<n;i++) ev(L, t+i*dt, model, lane(rand(18))+mod(i,2))
 }
 .macro p_row(L, t, model, lanes, pol) {
 	.for (var i=0;i<lanes.size();i++) ev(L, t, model, lane(lanes.get(i))+pol)
@@ -72,7 +72,7 @@
 // a string of n swoopers from the left (side 0) or the right (side 1)
 .macro p_swoop(L, t, side, n, dt, pol) {
 	.var m = side==0 ? MODEL_SWOOP_L : MODEL_SWOOP_R
-	.var x = side==0 ? lane(1) : lane(10)
+	.var x = side==0 ? lane(3) : lane(12)
 	.for (var i=0;i<n;i++) ev(L, t+i*dt, m, x+pol)
 }
 
@@ -80,7 +80,7 @@
 /*
 	HORDES, as in the old coin-ops: every enemy follows a wave pattern
 	(WAVE_* in models.asm) around the centre lane k (amplitude up to 52
-	pixels: lane 6 or 7 for the wide ones).
+	pixels: lane 8 or 9 for the wide ones).
 	h_snake: n enemies on the same path, one every dt frames.
 	h_row:   one enemy per lane at the same moment, the phase 45 degrees
 	         further every dph steps (a row that ripples).

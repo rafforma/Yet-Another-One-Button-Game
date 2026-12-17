@@ -79,6 +79,10 @@ BasicUpstart2(main)
 //.var cachechar1=$e8
 .var first_sprite_char=50
 .var bank =$8000
+.var PF_TILES = 5                   // the playfield: super tiles across (4 columns each)
+.var PF_W     = PF_TILES*4
+.var COL_RIGHT = 27                 // last playfield column: the right edge stays, so
+.var COL_LEFT = COL_RIGHT+1-PF_W    // that sprite x stays under 256 (first column)
 
 * = * "Code"	
 	
@@ -626,7 +630,7 @@ game_reset: {
 	jsr model_alloc
 	sta playerid
 	tay
-	lda #20*8
+	lda #PLAY_MIN_X+PF_W*4-24       // the middle of the playfield
 	sta sprite_pos_x_lo,y
 	lda #PLAYER_Y
 	sta sprite_pos_y_lo,y

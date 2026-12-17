@@ -12,8 +12,8 @@ PROJECT
 	          "0"/"1"; the backdrop shows where a pixel is 0 under a 1.
 	          Without it the tile is solid; 'empty' shows it everywhere).
 	sections: map sections, scrolled into view by a "section" event.
-	          Each: name, rows (top to bottom, 4 tile names each),
-	          turrets: [{type, col, row, pol}] (col 0-15, row: character
+	          Each: name, rows (top to bottom, 5 tile names each),
+	          turrets: [{type, col, row, pol}] (col 0-19, row: character
 	          row from the top of the section, the turret's top left).
 	turrets:  turret types. Each: name, kind ("char": 2 x 2 characters
 	          stamped on the map, "sprite": a sprite on the map, "block":
@@ -30,6 +30,8 @@ PROJECT
 	          (256ths of a pixel a frame; the map scrolls at 128). It
 	          moves all the time, the map only when a section comes:
 	          parallax.
+	pf_tiles: 5 (super tiles across; older projects had 4: load() moves
+	          them, see migrate).
 	levels:   the timeline of every level. Each: name, events, short
 	          (the events of the :shortlevel test build, may be empty:
 	          then the normal ones). An event: t (frames, 50 a second),
@@ -59,6 +61,9 @@ PROJECT = os.path.join(ROOT, "levels", "project.json")
 FREE_RANGE = range(0x40, 0xb0)
 FREE = [c for c in FREE_RANGE if c != 0xa0]
 TW, TH = 16, 32                         # a super tile in fat pixels
+SEC_W = 5                               # game.asm PF_TILES: super tiles across a section
+PF_COLS = SEC_W * 4                     # playfield columns
+LANE_MAX = PF_COLS - 3                  # lanes 0..17 (a lane: 8 pixels, objects 24 wide)
 SCR_SPEED = 128                         # scroll.asm: 256ths of a pixel a frame
 SCR_TAIL = 25                           # scroll.asm: empty rows after a section
 
@@ -66,7 +71,7 @@ MODELS = ["SKULL", "BAT", "BEETLE", "EYE"]
 PATTERNS = ["SNAKE", "WIDE", "LOOP", "RIPPLE", "DIVE"]
 POLARITY = ["LIGHT", "DARK"]
 
-# parameter kinds: int, num (may be x.5), lane (0-13, may be x.5), lanes
+# parameter kinds: int, num (may be x.5), lane (0-17, may be x.5), lanes
 # (list of lanes), model, pattern, pol, side (0 left, 1 right), section
 EVENT_TYPES = {
     "section": [("section", "section")],
@@ -154,13 +159,35 @@ def turret_size(kind):
     return (2, 2) if kind in CHAR_KINDS else (3, 3)
 
 
-DEFAULTS = {"model": "BAT", "pat": "SNAKE", "n": 6, "dt": 14, "k": 6, "pol": "LIGHT",
-            "lanes": [2, 5, 8, 11], "dph": 1, "k0": 0, "dk": 1, "side": 0, "section": None}
+DEFAULTS = {"model": "BAT", "pat": "SNAKE", "n": 6, "dt": 14, "k": 8, "pol": "LIGHT",
+            "lanes": [4, 7, 10, 13], "dph": 1, "k0": 0, "dk": 1, "side": 0, "section": None}
 
 
 def load(path=PROJECT):
     with open(path) as f:
-        return json.load(f)
+        return migrate(json.load(f))
+
+
+def migrate(project):
+    """a project of the 16 column playfield (no pf_tiles): sections get an
+    empty super tile on the left (the playfield grew to the left), their
+    turrets move with them, the enemies' lanes 2 to the right (the middle
+    of the playfield is 2 lanes further)"""
+    if project.get("pf_tiles", 4) == SEC_W:
+        return project
+    for sec in project["sections"]:
+        sec["rows"] = [["empty"] + list(r) for r in sec["rows"]]
+        for tu in sec.get("turrets", []):
+            tu["col"] += 4
+    for lv in project["levels"]:
+        for ev in lv["events"] + lv.get("short", []):
+            for k in ("k", "k0"):
+                if k in ev:
+                    ev[k] += 2
+            if "lanes" in ev:
+                ev["lanes"] = [x + 2 for x in ev["lanes"]]
+    project["pf_tiles"] = SEC_W
+    return project
 
 
 def save(project, path=PROJECT):
@@ -399,9 +426,11 @@ def check(project):
     for s in project["sections"]:
         if not s["name"].isidentifier():
             errs.append(f"section name '{s['name']}': letters, digits and _ only")
-        if not 1 <= len(s["rows"]) <= 63:
-            errs.append(f"section {s['name']}: 1 to 63 rows")
+        if not 1 <= len(s["rows"]) <= 256 // SEC_W:
+            errs.append(f"section {s['name']}: 1 to {256 // SEC_W} rows")
         for r in s["rows"]:
+            if len(r) != SEC_W:
+                errs.append(f"section {s['name']}: rows of {SEC_W} tiles")
             for n in r:
                 if n not in names:
                     errs.append(f"section {s['name']}: unknown tile {n}")
@@ -412,7 +441,7 @@ def check(project):
                 errs.append(f"section {s['name']}: unknown turret {tu['type']}")
                 continue
             w, h = turret_size(tt["kind"])
-            if not (0 <= tu["col"] <= 16 - w and 0 <= tu["row"] <= len(s["rows"]) * 4 - h):
+            if not (0 <= tu["col"] <= PF_COLS - w and 0 <= tu["row"] <= len(s["rows"]) * 4 - h):
                 errs.append(f"section {s['name']}: turret {tu['type']} outside the map")
     if not project["levels"]:
         errs.append("no levels")
@@ -422,6 +451,9 @@ def check(project):
                 errs.append(f"level {i + 1}: unknown section {ev['section']}")
             if not 0 <= ev["t"] < 65535:
                 errs.append(f"level {i + 1}: time {ev['t']} out of range")
+            ks = [ev[k] for k in ("k", "k0") if k in ev] + list(ev.get("lanes", []))
+            if any(not 0 <= k <= LANE_MAX for k in ks):
+                errs.append(f"level {i + 1}: lanes 0-{LANE_MAX}")
     return errs
 
 
@@ -832,7 +864,7 @@ def render_section(project, section, theme, scale=1):
     tiles = {t["name"]: t for t in project["tiles"]}
     types = {t["name"]: t for t in project.get("turrets", [])}
     rows = section["rows"]
-    im = Image.new("RGB", (128, 32 * max(1, len(rows))))
+    im = Image.new("RGB", (SEC_W * 32, 32 * max(1, len(rows))))
     for y, r in enumerate(rows):
         for x, n in enumerate(r):
             im.paste(render_tile(tiles[n], theme, back=backdrop(project)["pixels"]),
@@ -840,7 +872,7 @@ def render_section(project, section, theme, scale=1):
     for tu in section.get("turrets", []):
         tt = types.get(tu["type"])
         if tt and tt["kind"] in CHAR_KINDS and tu["row"] // 4 < len(rows):
-            base = tiles[rows[tu["row"] // 4][min(3, tu["col"] // 4)]]
+            base = tiles[rows[tu["row"] // 4][min(SEC_W - 1, tu["col"] // 4)]]
             im.paste(render_turret(tt["intact"], theme, base["colour"],
                                    back=backdrop(project)["pixels"]),
                      (tu["col"] * 8, tu["row"] * 8))
@@ -859,7 +891,7 @@ DIFF_SPEED = [76, 86, 96, 106, 116, 128, 140, 152, 165, 178, 192, 206, 220, 234,
 DIFF_SKULL = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3]
 DIFF_SLOW = [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2]
 DIFF_EYE = [80, 74, 68, 62, 56, 50, 46, 42, 38, 34, 30, 28, 26, 24, 22, 20]
-PLAY_MIN_X, PLAY_MAX_X = 120, 224
+PLAY_MIN_X, PLAY_MAX_X = (28 - PF_COLS) * 8 + 24, 224   # models.asm
 WAVE_Y0 = 30
 SPAWN_FRAMES = 12                       # the spark before an enemy moves
 WAVE_PAT = [                            # wave_pat: dphase, shx, vy lo, vy hi, shy
@@ -910,7 +942,7 @@ def schedule_sections(events, project, tpf):
 
 
 def lane(k):
-    return 120 + k * 8
+    return PLAY_MIN_X + k * 8
 
 
 def ticks_per_frame(level_idx):
@@ -947,15 +979,15 @@ def expand(ev, rng, project):
         return [(t + i * ev["dt"], m, lane(ev["k0"] + i * ev["dk"]) + pol, 50)
                 for i in range(ev["n"])]
     if k == "p_rain2":
-        return [(t + i * ev["dt"], m, lane(rng(14)) + i % 2, 50) for i in range(ev["n"])]
+        return [(t + i * ev["dt"], m, lane(rng(LANE_MAX + 1)) + i % 2, 50) for i in range(ev["n"])]
     if k == "p_row":
         return [(t, m, lane(l) + pol, 50) for l in ev["lanes"]]
     if k == "p_swoop":
         if ev["side"] == 0:
-            return [(t + i * ev["dt"], MODEL_ID["SWOOP_L"], lane(1) + pol, 50) for i in range(ev["n"])]
-        return [(t + i * ev["dt"], MODEL_ID["SWOOP_R"], lane(10) + pol, 50) for i in range(ev["n"])]
+            return [(t + i * ev["dt"], MODEL_ID["SWOOP_L"], lane(3) + pol, 50) for i in range(ev["n"])]
+        return [(t + i * ev["dt"], MODEL_ID["SWOOP_R"], lane(12) + pol, 50) for i in range(ev["n"])]
     if k == "boss":
-        return [(t, MODEL_ID["BOSS"], lane(3), 50)]
+        return [(t, MODEL_ID["BOSS"], lane(5), 50)]
     raise ValueError(k)
 
 

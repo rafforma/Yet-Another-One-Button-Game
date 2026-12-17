@@ -8,10 +8,12 @@
 > bullets). Enemies and pickups leave at the bottom. Test flag `:god=1`: the
 > ship can't be hit.
 > Branch `scroll-engine`: no side panels, no character boss (bosses will be
-> sprites). The playfield scrolls (`scroll.asm`: fine scroll in $d011, the
-> coarse move unrolled at $b000/$c000) only while a map section has to come
-> into view, then stops aligned. Sections are built from 4x4-character super
-> tiles; every level loads its own characters (only those of its sections:
+> sprites). The playfield is 20 columns wide (8-27: 5 super tiles; the right
+> edge stays where it was, so sprite x stays under 256, the right 12 columns
+> are free). It scrolls (`scroll.asm`: fine scroll in $d011, the coarse move
+> unrolled at $8000/$c000/$b000, top rows first) only while a map section has
+> to come into view, then stops aligned. Sections are built from
+> 4x4-character super tiles, 5 across; every level loads its own characters (only those of its sections:
 > `level_load`, data at $9000). Tiles, map sections and the level timelines live in
 > `levels/project.json`: edit them with `make editor` (`tools/editor.py`;
 > Ctrl+S saves and writes `tiles.asm` / `level_data.asm`, F5 runs the
