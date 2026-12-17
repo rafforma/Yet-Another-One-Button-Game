@@ -1249,8 +1249,8 @@ spawn:
 	bne normal                      // sprite bosses will come here)
 	jmp advance
 normal:
-	lda ff_on                       // fast forward (test): no enemies
-	beq !+
+	ldy ff_on                       // fast forward (test): no enemies
+	beq !+                          // (A: the model, keep it)
 	jmp advance
 !:
 	jsr model_alloc
