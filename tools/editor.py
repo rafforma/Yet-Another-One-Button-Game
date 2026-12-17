@@ -165,7 +165,7 @@ class Editor(tk.Tk):
         self.status.config(text=self.status.cget("text") + "   " + msg)
         return True
 
-    def try_level(self):
+    def try_level(self, starttime=None):
         if ld.check(self.project):
             messagebox.showerror("Prova", "\n".join(ld.check(self.project)))
             return
@@ -176,6 +176,8 @@ class Editor(tk.Tk):
         os.makedirs(out, exist_ok=True)
         prg = os.path.join(out, "test.prg")
         flags = [f":startlevel={level}"]
+        if starttime:
+            flags.append(f":starttime={starttime}")
         if self.levels_tab.list_name() == "short":
             flags.append(":shortlevel=1")
         cmd = ["java", "-jar", KICKASS, "game.asm", *flags, "-odir", out, "-o", prg]
@@ -826,22 +828,52 @@ class SectionsTab(ttk.Frame):
 
 
 # =========================================================================
-TYPE_COLOURS = {"section": "#3a8ee6", "boss": "#e04040", "h_snake": "#40b060",
-                "h_row": "#40b060", "p_line": "#c09030", "p_sweep": "#c09030",
-                "p_rain2": "#a060c0", "p_row": "#c09030", "p_swoop": "#d07030"}
+# THE SCORE: an endless playfield, y = time (up: later), x = the playfield.
+# A frame is ZOOM pixels high; a C64 pixel 2 * ZOOM wide, so that a map
+# section, which scrolls half a pixel a frame, shows at its true shape.
+
+SPRITES = os.path.join(ld.ROOT, "sprites_hires.bin")
+MODEL_FRAME = {1: 7, 4: 9, 5: 11, 6: 13, 7: 7, 8: 9, 9: 9}     # F_* - SPR_BASE
+POL_TM = (1, 2)                         # pol_cols: light white, dark red
+X0 = 64                                 # the playfield's left edge on the canvas
+TOP = 30
+HEADROOM = 50 * 20                      # endless: 20 seconds more above the last thing
+PALETTE = [
+    ("Nemici", [("SKULL", "p_line", {"model": "SKULL", "n": 1}),
+                ("BAT", "p_line", {"model": "BAT", "n": 1}),
+                ("BEETLE", "p_line", {"model": "BEETLE", "n": 1}),
+                ("EYE", "p_line", {"model": "EYE", "n": 1})]),
+    ("Formazioni", [("∿ snake", "h_snake", {}),
+                    ("∿ wide", "h_snake", {"pat": "WIDE", "n": 8, "dt": 12}),
+                    ("∿ loop", "h_snake", {"pat": "LOOP", "n": 5, "dt": 20}),
+                    ("∿ dive", "h_snake", {"pat": "DIVE", "model": "SKULL", "dt": 10}),
+                    ("≈ row", "h_row", {"pat": "RIPPLE", "model": "SKULL"}),
+                    ("│ line", "p_line", {"n": 4, "dt": 30}),
+                    ("╲ sweep", "p_sweep", {"model": "SKULL", "n": 6, "dt": 12}),
+                    ("∴ rain", "p_rain2", {"model": "SKULL", "n": 10, "dt": 30}),
+                    ("═ row", "p_row", {"model": "EYE", "lanes": [2, 10]}),
+                    ("↘ swoop", "p_swoop", {"n": 6, "dt": 16}),
+                    ("☠ boss", "boss", {})]),
+]
+LABELS = {"t": "tempo (tick)", "model": "nemico", "pat": "traiettoria", "n": "quanti",
+          "dt": "intervallo (tick)", "k": "corsia (0-13)", "lanes": "corsie",
+          "dph": "sfasamento", "pol": "colore", "k0": "prima corsia",
+          "dk": "passo corsie", "side": "lato", "section": "sezione"}
 
 
-def event_span(ev, project):
-    """frames an event keeps spawning (sections: scrolling)"""
-    k = ev["type"]
-    if k == "section":
-        for s in project["sections"]:
-            if s["name"] == ev["section"]:
-                return ld.section_frames(len(s["rows"]))
-        return 0
-    if "n" in ev and "dt" in ev:
-        return max(0, (int(ev["n"]) - 1) * int(ev["dt"]))
-    return 0
+def sprite_image(model, pol, theme, scale):
+    data = open(SPRITES, "rb").read()
+    f = MODEL_FRAME.get(model, 7)
+    col = ld.C64[ld.THEMES[theme][1][POL_TM[pol]]]
+    im = Image.new("RGBA", (24, 21), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(21):
+        for b in range(3):
+            v = data[f * 64 + y * 3 + b]
+            for i in range(8):
+                if v & (0x80 >> i):
+                    px[b * 8 + i, y] = col + (255,)
+    return im.resize((max(1, round(24 * scale)), max(1, round(21 * scale))), Image.NEAREST)
 
 
 def describe(ev):
@@ -864,79 +896,110 @@ class LevelsTab(ttk.Frame):
         self.ed = ed
         self.sel = 0
         self.which = tk.StringVar(value="events")
-        self.ev_sel = None
-        self.scale = tk.DoubleVar(value=0.5)
+        self.zoom = tk.DoubleVar(value=1.0)
+        self.trails = tk.BooleanVar(value=True)
+        self.selected = []              # selected events (the dicts themselves)
+        self.clip = []
         self.drag = None
+        self.pal_drag = None
+        self.menu_f = 0
+        self.imgs = {}
 
-        bottom = ttk.Frame(self)
-        bottom.pack(side="bottom", fill="x")
-        top = ttk.Frame(self)
-        top.pack(fill="both", expand=True)
-
-        left = ttk.Frame(top)
+        # --- left: levels and the palette -------------------------------
+        left = ttk.Frame(self)
         left.pack(side="left", fill="y")
         ttk.Label(left, text="Livelli").pack(anchor="w")
-        self.lb = tk.Listbox(left, width=24, height=8, exportselection=False)
+        self.lb = tk.Listbox(left, width=24, height=6, exportselection=False)
         self.lb.pack(fill="x")
         self.lb.bind("<<ListboxSelect>>", self.on_level)
-        for txt, cmd in (("Nuovo", self.new), ("Duplica", self.dup), ("Elimina", self.delete),
-                         ("Su", lambda: self.move(-1)), ("Giù", lambda: self.move(1))):
-            ttk.Button(left, text=txt, command=cmd).pack(fill="x")
-        ttk.Label(left, text="Descrizione").pack(anchor="w", pady=(10, 0))
-        self.name = tk.Text(left, width=24, height=4, wrap="word")
-        self.name.pack(fill="x")
+        bf = ttk.Frame(left)
+        bf.pack(fill="x")
+        for i, (txt, cmd) in enumerate((("Nuovo", self.new), ("Duplica", self.dup),
+                                        ("Elimina", self.delete), ("Su", lambda: self.move(-1)),
+                                        ("Giù", lambda: self.move(1)))):
+            ttk.Button(bf, text=txt, width=7, command=cmd).grid(row=i // 3, column=i % 3)
+        self.name = tk.Text(left, width=24, height=3, wrap="word")
+        self.name.pack(fill="x", pady=4)
         self.name.bind("<FocusOut>", self.set_name)
-        ttk.Label(left, text="Lista").pack(anchor="w", pady=(10, 0))
-        ttk.Radiobutton(left, text="eventi del gioco", variable=self.which, value="events",
-                        command=self.refresh).pack(anchor="w")
-        ttk.Radiobutton(left, text="breve (test :shortlevel)", variable=self.which,
-                        value="short", command=self.refresh).pack(anchor="w")
-        ttk.Label(left, text="Il gioco ricomincia dal primo\ndopo l'ultimo, più difficile.",
-                  foreground="#555").pack(anchor="w", pady=8)
+        rf = ttk.Frame(left)
+        rf.pack(fill="x")
+        ttk.Radiobutton(rf, text="eventi", variable=self.which, value="events",
+                        command=self.switch_list).pack(side="left")
+        ttk.Radiobutton(rf, text="breve (:shortlevel)", variable=self.which, value="short",
+                        command=self.switch_list).pack(side="left")
+        ttk.Label(left, text="Tavolozza: trascina sulla partitura").pack(anchor="w", pady=(8, 0))
+        self.pal = tk.Canvas(left, width=190, bg="#1c1c28", highlightthickness=0)
+        self.pal.pack(fill="both", expand=True)
+        self.pal.bind("<Button-1>", self.pal_press)
+        self.pal.bind("<B1-Motion>", self.pal_motion)
+        self.pal.bind("<ButtonRelease-1>", self.pal_release)
 
-        mid = ttk.Frame(top, padding=(10, 0))
-        mid.pack(side="left", fill="both", expand=True)
+        # --- centre: the score ------------------------------------------
+        mid = ttk.Frame(self, padding=(8, 0))
+        mid.pack(side="left", fill="y")
+        hdr = ttk.Frame(mid)
+        hdr.pack(fill="x")
+        ttk.Label(hdr, text="zoom").pack(side="left")
+        zc = ttk.Combobox(hdr, state="readonly", width=5, values=["0.5", "0.75", "1", "1.5", "2"])
+        zc.set("1")
+        zc.pack(side="left")
+        zc.bind("<<ComboboxSelected>>", lambda e: (self.zoom.set(float(zc.get())),
+                                                   self.redraw()))
+        ttk.Checkbutton(hdr, text="scie", variable=self.trails,
+                        command=self.redraw).pack(side="left", padx=6)
+        self.speed_lbl = ttk.Label(hdr, text="")
+        self.speed_lbl.pack(side="left")
+        body = ttk.Frame(mid)
+        body.pack(fill="y", expand=True)
+        self.cv = tk.Canvas(body, width=X0 + 256 + 80, bg="#14141e", highlightthickness=0)
+        sb = ttk.Scrollbar(body, orient="vertical", command=self.cv.yview)
+        self.cv.configure(yscrollcommand=sb.set)
+        self.cv.pack(side="left", fill="y", expand=True)
+        sb.pack(side="left", fill="y")
+        self.cv.bind("<Button-1>", self.press)
+        self.cv.bind("<Shift-Button-1>", lambda e: self.press(e, add=True))
+        self.cv.bind("<Control-Button-1>", self.toggle_lane)
+        self.cv.bind("<B1-Motion>", self.motion)
+        self.cv.bind("<ButtonRelease-1>", self.release)
+        self.cv.bind("<Button-3>", self.context)
+        self.cv.bind("<Motion>", self.hover)
+        self.cv.bind("<Button-4>", lambda e: self.cv.yview_scroll(-3, "units"))
+        self.cv.bind("<Button-5>", lambda e: self.cv.yview_scroll(3, "units"))
+        self.cv.bind("<MouseWheel>", lambda e: self.cv.yview_scroll(-e.delta // 40, "units"))
+        self.pos = ttk.Label(mid, text="")
+        self.pos.pack(anchor="w")
+        self.menu = tk.Menu(self, tearoff=0)
+        self.menu.add_command(label="▶ Prova da qui (F6)", command=self.try_here)
+        self.menu.add_command(label="Incolla qui (Ctrl+V)", command=self.paste)
+        self.menu.add_command(label="Duplica selezione (Ctrl+D)", command=self.dup_events)
+        self.menu.add_command(label="Elimina selezione (Canc)", command=self.del_events)
+        self.menu.add_separator()
+        self.menu.add_command(label="Inserisci 5 secondi qui", command=lambda: self.insert_time(1))
+        self.menu.add_command(label="Togli 5 secondi qui", command=lambda: self.insert_time(-1))
+
+        # --- right: the event and the list -------------------------------
+        right = ttk.Frame(self)
+        right.pack(side="left", fill="both", expand=True)
+        self.form = ttk.LabelFrame(right, text="Evento", padding=8)
+        self.form.pack(fill="x")
+        ttk.Label(right, text="Tutti gli eventi").pack(anchor="w", pady=(8, 0))
         cols = ("t", "s", "type", "params")
-        self.tv = ttk.Treeview(mid, columns=cols, show="headings", selectmode="browse")
-        for c, txt, w in (("t", "frame", 60), ("s", "sec", 50), ("type", "tipo", 80),
-                          ("params", "parametri", 440)):
+        self.tv = ttk.Treeview(right, columns=cols, show="headings", selectmode="extended")
+        for c, txt, w in (("t", "tick", 50), ("s", "sec", 45), ("type", "tipo", 70),
+                          ("params", "parametri", 300)):
             self.tv.heading(c, text=txt)
             self.tv.column(c, width=w, anchor="w", stretch=(c == "params"))
         self.tv.pack(fill="both", expand=True)
-        self.tv.bind("<<TreeviewSelect>>", self.on_event)
-        bf = ttk.Frame(mid)
-        bf.pack(fill="x", pady=4)
-        ttk.Label(bf, text="Nuovo:").pack(side="left")
-        self.new_type = ttk.Combobox(bf, state="readonly", width=10, values=list(ld.EVENT_TYPES))
-        self.new_type.set("h_snake")
-        self.new_type.pack(side="left")
-        ttk.Button(bf, text="Aggiungi", command=self.add_event).pack(side="left", padx=4)
-        ttk.Button(bf, text="Duplica", command=self.dup_event).pack(side="left")
-        ttk.Button(bf, text="Elimina", command=self.del_event).pack(side="left", padx=4)
-        ttk.Label(bf, text="  Sposta tutti da qui di").pack(side="left")
-        self.shift = ttk.Spinbox(bf, from_=-2000, to=2000, increment=10, width=6)
-        self.shift.set(50)
-        self.shift.pack(side="left")
-        ttk.Button(bf, text="frame", command=self.shift_events).pack(side="left", padx=2)
-
-        self.form = ttk.LabelFrame(top, text="Evento", padding=8)
-        self.form.pack(side="left", fill="y")
-
-        hdr = ttk.Frame(bottom)
-        hdr.pack(fill="x")
-        ttk.Label(hdr, text="Timeline (trascina un evento per spostarlo; barre: durata)").pack(
-            side="left")
-        ttk.Label(hdr, text="zoom").pack(side="right")
-        ttk.Scale(hdr, from_=0.1, to=2.0, variable=self.scale,
-                  command=lambda v: self.draw_timeline()).pack(side="right")
-        self.tl = tk.Canvas(bottom, height=190, bg="#1c1c28", highlightthickness=0)
-        tsb = ttk.Scrollbar(bottom, orient="horizontal", command=self.tl.xview)
-        self.tl.configure(xscrollcommand=tsb.set)
-        self.tl.pack(fill="x")
-        tsb.pack(fill="x")
-        self.tl.bind("<Button-1>", self.tl_press)
-        self.tl.bind("<B1-Motion>", self.tl_motion)
-        self.tl.bind("<ButtonRelease-1>", self.tl_release)
+        self.tv.bind("<<TreeviewSelect>>", self.on_list)
+        ttk.Label(right, foreground="#555", justify="left", text=(
+            "Partitura: clic seleziona, Maiusc+clic aggiunge, trascinare sposta "
+            "(su/giù il tempo, destra/sinistra la corsia). Il rombo in cima a una fila "
+            "cambia quanti nemici. Ctrl+clic su una fila (row) aggiunge o toglie una corsia. "
+            "Clic destro: prova da qui, incolla, tempo in più o in meno.")).pack(fill="x")
+        for seq, f in (("<Delete>", self.del_events), ("<Control-c>", self.copy),
+                       ("<Control-v>", self.paste), ("<Control-d>", self.dup_events),
+                       ("<F6>", self.try_here_mouse)):
+            self.ed.bind(seq, lambda e, f=f: self.key(e, f), add="+")
         self.reload()
 
     # --- data -----------------------------------------------------------
@@ -955,30 +1018,57 @@ class LevelsTab(ttk.Frame):
     def events(self):
         return self.level().setdefault(self.which.get(), [])
 
-    def sort(self):
-        evs = self.events()
-        keep = evs[self.ev_sel] if self.ev_sel is not None and self.ev_sel < len(evs) else None
-        evs.sort(key=lambda e: e["t"])
-        if keep is not None:
-            self.ev_sel = next(i for i, e in enumerate(evs) if e is keep)
+    def tpf(self):
+        """timeline ticks a frame, first time through this level"""
+        return ld.ticks_per_frame(self.sel)
 
-    # --- lists ----------------------------------------------------------
+    def t2f(self, t):
+        return t / self.tpf()
+
+    def f2t(self, f):
+        return f * self.tpf()
+
+    def key(self, e, f):
+        if self.ed.current_tab() is self and not isinstance(e.widget, (tk.Entry, ttk.Entry,
+                                                                        tk.Text)):
+            f()
+
+    def sort(self):
+        self.events().sort(key=lambda e: e["t"])
+
+    def commit(self):
+        """after a change of the events"""
+        self.sort()
+        self.ed.changed()
+        self.refresh()
+
+    # --- levels ---------------------------------------------------------
     def reload(self):
         self.sel = max(0, min(self.sel, len(self.levels()) - 1))
         self.lb.delete(0, "end")
         for i, lv in enumerate(self.levels()):
             self.lb.insert("end", f"{i + 1}  {lv.get('name', '')}")
         self.lb.selection_set(self.sel)
-        self.ev_sel = None
+        self.selected = []
         self.refresh()
+        self.after_idle(self.scroll_bottom)
+
+    def scroll_bottom(self):
+        self.cv.yview_moveto(1.0)
 
     def on_level(self, e):
         s = self.lb.curselection()
-        if s:
+        if s and s[0] != self.sel:
             self.set_name()
             self.sel = s[0]
-            self.ev_sel = None
+            self.selected = []
             self.refresh()
+            self.scroll_bottom()
+
+    def switch_list(self):
+        self.selected = []
+        self.refresh()
+        self.scroll_bottom()
 
     def set_name(self, e=None):
         txt = " ".join(self.name.get("1.0", "end").split())
@@ -989,29 +1079,6 @@ class LevelsTab(ttk.Frame):
             self.lb.delete(self.sel)
             self.lb.insert(self.sel, f"{self.sel + 1}  {txt}")
             self.lb.selection_set(self.sel)
-
-    def refresh(self):
-        self.name.delete("1.0", "end")
-        self.name.insert("1.0", self.level().get("name", ""))
-        self.tv.delete(*self.tv.get_children())
-        for i, ev in enumerate(self.events()):
-            self.tv.insert("", "end", iid=str(i), values=(ev["t"], f"{ev['t'] / 50:.1f}",
-                                                         ev["type"], describe(ev)))
-        if self.ev_sel is not None and self.ev_sel < len(self.events()):
-            self.tv.selection_set(str(self.ev_sel))
-            self.tv.see(str(self.ev_sel))
-        else:
-            self.ev_sel = None
-        self.build_form()
-        self.draw_timeline()
-
-    def on_event(self, e):
-        s = self.tv.selection()
-        i = int(s[0]) if s else None
-        if i != self.ev_sel:
-            self.ev_sel = i
-            self.build_form()
-            self.draw_timeline()
 
     def new(self):
         self.ed.push_undo()
@@ -1047,82 +1114,486 @@ class LevelsTab(ttk.Frame):
         self.ed.changed()
         self.reload()
 
-    # --- events ---------------------------------------------------------
-    def add_event(self):
-        evs = self.events()
-        t = evs[self.ev_sel]["t"] + 100 if self.ev_sel is not None else (
-            evs[-1]["t"] + 100 if evs else 50)
-        self.ed.push_undo()
-        evs.append(ld.new_event(self.new_type.get(), t, self.ed.project))
-        self.ev_sel = len(evs) - 1
-        self.sort()
-        self.ed.changed()
-        self.refresh()
+    # --- views ----------------------------------------------------------
+    def refresh(self):
+        self.selected = [e for e in self.selected if any(e is x for x in self.events())]
+        self.name.delete("1.0", "end")
+        self.name.insert("1.0", self.level().get("name", ""))
+        self.speed_lbl.config(text=f"livello {self.sel + 1}: {self.tpf():.2f} tick/frame "
+                                   "(la prima volta)")
+        self.fill_list()
+        self.build_form()
+        self.draw_palette()
+        self.redraw()
 
-    def dup_event(self):
-        if self.ev_sel is None:
+    def fill_list(self):
+        self.tv.delete(*self.tv.get_children())
+        for i, ev in enumerate(self.events()):
+            self.tv.insert("", "end", iid=str(i), values=(
+                ev["t"], f"{self.t2f(ev['t']) / 50:.1f}", ev["type"], describe(ev)))
+        ids = [str(i) for i, e in enumerate(self.events()) if any(e is s for s in self.selected)]
+        self.listing = True
+        self.tv.selection_set(ids)
+        if ids:
+            self.tv.see(ids[0])
+        self.listing = False
+
+    def on_list(self, e):
+        if getattr(self, "listing", False):
             return
+        sel = [self.events()[int(i)] for i in self.tv.selection()]
+        if [id(x) for x in sel] != [id(x) for x in self.selected]:
+            self.selected = sel
+            self.build_form()
+            self.redraw()
+            if sel:
+                self.show_frame(self.t2f(sel[0]["t"]))
+
+    def show_frame(self, f):
+        top, bottom = self.cv.yview()
+        y = self.Y(f)
+        h = self.total_h
+        if not top * h + 40 < y < bottom * h - 40:
+            self.cv.yview_moveto(max(0, (y - (bottom - top) * h / 2) / h))
+
+    # --- the palette ----------------------------------------------------
+    def draw_palette(self):
+        c = self.pal
+        c.delete("all")
+        self.pal_items = []
+        y = 6
+        groups = [("Navi (sezioni)", [(s["name"], "section", {"section": s["name"]})
+                                      for s in self.ed.project["sections"]])] + PALETTE
+        for title, items in groups:
+            c.create_text(6, y, text=title, anchor="nw", fill="#9090b0",
+                          font=("TkDefaultFont", 9, "bold"))
+            y += 18
+            for i, (label, kind, params) in enumerate(items):
+                x = 6 + (i % 2) * 92
+                if i % 2 == 0 and i:
+                    y += 26
+                c.create_rectangle(x, y, x + 86, y + 22, fill="#2a2a3c", outline="#44445c")
+                c.create_text(x + 6, y + 11, text=label, anchor="w", fill="white",
+                              font=("TkDefaultFont", 9))
+                self.pal_items.append(((x, y, x + 86, y + 22), kind, params))
+            y += 34
+
+    def pal_hit(self, e):
+        for (x1, y1, x2, y2), kind, params in self.pal_items:
+            if x1 <= e.x <= x2 and y1 <= e.y <= y2:
+                return kind, params
+        return None
+
+    def pal_press(self, e):
+        self.pal_drag = self.pal_hit(e)
+
+    def score_pos(self, e):
+        """pointer over the score: (canvas x, canvas y) or None"""
+        px, py = e.x_root - self.cv.winfo_rootx(), e.y_root - self.cv.winfo_rooty()
+        if 0 <= px < self.cv.winfo_width() and 0 <= py < self.cv.winfo_height():
+            return self.cv.canvasx(px), self.cv.canvasy(py)
+        return None
+
+    def pal_motion(self, e):
+        self.cv.delete("ghost")
+        if not self.pal_drag:
+            return
+        p = self.score_pos(e)
+        if p:
+            x, y = p
+            z = self.zoom.get()
+            self.cv.create_rectangle(x - 24 * z, y - 21 * z, x + 24 * z, y + 21 * z,
+                                     outline="#ffcc00", dash=(3, 2), tags="ghost")
+            self.cv.create_text(x + 28 * z, y, text=self.pal_drag[0], fill="#ffcc00",
+                                anchor="w", tags="ghost")
+
+    def pal_release(self, e):
+        self.cv.delete("ghost")
+        drag, self.pal_drag = self.pal_drag, None
+        if not drag:
+            return
+        p = self.score_pos(e)
+        if not p:
+            return
+        kind, params = drag
+        if kind == "section" and not params.get("section"):
+            return
+        f = self.F(p[1])
+        ev = ld.new_event(kind, max(0, self.snap_t(self.f2t(f))), self.ed.project)
+        ev.update(json.loads(json.dumps(params)))
+        lane = self.lane_at(p[0])
+        if "k" in ev:
+            ev["k"] = lane
+        if "k0" in ev:
+            ev["k0"] = lane
+        if kind == "p_swoop":
+            ev["side"] = 0 if lane < 6.5 else 1
         self.ed.push_undo()
-        ev = json.loads(json.dumps(self.events()[self.ev_sel]))
-        ev["t"] += 50
         self.events().append(ev)
-        self.ev_sel = len(self.events()) - 1
-        self.sort()
-        self.ed.changed()
-        self.refresh()
+        self.selected = [ev]
+        self.commit()
 
-    def del_event(self):
-        if self.ev_sel is None:
+    # --- geometry -------------------------------------------------------
+    def Y(self, f):
+        return TOP + (self.total_f - f) * self.zoom.get()
+
+    def F(self, y):
+        return self.total_f - (y - TOP) / self.zoom.get()
+
+    def X(self, sx):
+        """sprite x -> canvas x"""
+        return X0 + (sx - 120) * 2 * self.zoom.get()
+
+    def lane_at(self, cx):
+        px = (cx - X0) / (2 * self.zoom.get()) - 12      # sprite left edge, playfield px
+        return clean(min(13, max(0, round(px / 4) / 2)))
+
+    @staticmethod
+    def snap_t(t):
+        return int(round(t / 5) * 5)
+
+    # --- drawing --------------------------------------------------------
+    def sprite(self, model, pol):
+        key = (model, pol, self.zoom.get(), self.ed.theme.get())
+        if key not in self.imgs:
+            self.imgs[key] = ImageTk.PhotoImage(sprite_image(model, pol, self.ed.theme.get(),
+                                                             2 * self.zoom.get()))
+        return self.imgs[key]
+
+    def section_img(self, name):
+        s = next(s for s in self.ed.project["sections"] if s["name"] == name)
+        key = ("score", name, self.zoom.get(), json.dumps(s["rows"]))
+        cache = self.ed.cache                   # emptied when a tile or the theme changes
+        if key not in cache:
+            im = ld.render_section(self.ed.project, s, self.ed.theme.get())
+            z = 2 * self.zoom.get()
+            im = im.resize((round(im.width * z), round(im.height * z)), Image.NEAREST)
+            cache[key] = ImageTk.PhotoImage(im)
+        return cache[key]
+
+    def layout(self):
+        """spawns and spans of every event, in frames"""
+        exp = ld.expand_all(self.ed.project, short=self.which.get() == "short")[self.sel]
+        if self.which.get() == "short" and not self.level().get("short"):
+            exp = []
+        out = []
+        sec_rows = {s["name"]: len(s["rows"]) for s in self.ed.project["sections"]}
+        for ev, spawns in zip(self.events(), exp):
+            f0 = self.t2f(ev["t"])
+            if ev["type"] == "section":
+                rows = sec_rows.get(ev["section"], 0)
+                out.append((ev, f0, f0 + ld.section_frames(rows), spawns))
+            else:
+                last = max(self.t2f(s[0]) for s in spawns) if spawns else f0
+                out.append((ev, f0, last, spawns))
+        return out
+
+    def redraw(self):
+        c = self.cv
+        c.delete("all")
+        z = self.zoom.get()
+        lay = self.layout()
+        end = max([b for _, _, b, _ in lay] + [0])
+        self.total_f = end + HEADROOM
+        self.total_h = TOP + self.total_f * z + 40
+        width = X0 + 256 * z + 90
+        c.configure(scrollregion=(0, 0, width, self.total_h), width=max(width, 300))
+        pw = 128 * 2 * z
+        bg = ld.C64[ld.THEMES[self.ed.theme.get()][1][ld.BG_IDX]]
+        c.create_rectangle(X0, 0, X0 + pw, self.total_h, fill=hexrgb(tuple(v // 2 for v in bg)),
+                           outline="", tags="bg")
+        for k in range(14):                             # lane centres
+            x = self.X(ld.lane(k) + 12)
+            c.create_line(x, 0, x, self.total_h, fill="#262640", tags="bg")
+        step = 50 if z >= 0.75 else 100
+        for f in range(0, int(self.total_f) + 1, step):  # the ruler
+            y = self.Y(f)
+            big = f % 250 == 0
+            c.create_line(X0 - (12 if big else 5), y, X0 + (pw if big else 0), y,
+                          fill="#3a3a58" if big else "#555570")
+            c.create_text(X0 - 14, y, text=f"{f // 50}s", anchor="e", fill="#9a9ab8",
+                          font=("TkDefaultFont", 8))
+            if big:
+                c.create_text(X0 - 14, y + 11, text=f"t{self.f2t(f):.0f}", anchor="e",
+                              fill="#60607a", font=("TkDefaultFont", 7))
+        c.create_text(X0 + pw / 2, self.Y(0) + 14, text="▲ inizio del livello", fill="#9a9ab8")
+
+        busy = []                                       # sections: map and scroll span
+        for i, (ev, f0, f1, spawns) in enumerate(lay):
+            if ev["type"] != "section":
+                continue
+            tag = f"ev{i}"
+            clash = any(a < f1 and f0 < b for a, b in busy)
+            busy.append((f0, f1))
+            try:
+                img = self.section_img(ev["section"])
+                c.create_image(X0, self.Y(f0), image=img, anchor="sw", tags=(tag, "ev"))
+            except StopIteration:
+                pass
+            x = X0 + pw + 6
+            c.create_rectangle(x, self.Y(f1), x + 6, self.Y(f0),
+                               fill="#e04040" if clash else "#3a8ee6", outline="", tags=(tag, "ev"))
+            c.create_text(x + 10, self.Y(f0) - 4, text=("⚠ " if clash else "") + ev["section"],
+                          anchor="sw", fill="#e04040" if clash else "#80b0f0",
+                          font=("TkDefaultFont", 8), tags=(tag, "ev"))
+        for i, (ev, f0, f1, spawns) in enumerate(lay):  # enemies, trails
+            if ev["type"] == "section":
+                continue
+            tag = f"ev{i}"
+            if ev["type"] == "boss":
+                y = self.Y(f0)
+                c.create_rectangle(X0, y - 10, X0 + pw, y + 10, fill="#601818", outline="#e04040",
+                                   tags=(tag, "ev"))
+                c.create_text(X0 + pw / 2, y, text="☠ BOSS", fill="white", tags=(tag, "ev"))
+                continue
+            for sp in spawns:
+                fs = self.t2f(sp[0])
+                pol = int(sp[2]) & 1
+                colour = hexrgb(ld.C64[ld.THEMES[self.ed.theme.get()][1][POL_TM[pol]]])
+                if self.trails.get():
+                    pts = ld.simulate(sp, self.sel)
+                    line = []
+                    for j in range(0, len(pts), 3):
+                        line += [self.X(pts[j][0] + 12), self.Y(fs + j)]
+                    if len(line) >= 4:
+                        c.create_line(*line, fill=colour, width=1, dash=(3, 3),
+                                      tags=(tag, "ev", "trail"))
+                c.create_image(self.X(int(sp[2]) + 12), self.Y(fs), image=self.sprite(sp[1], pol),
+                               tags=(tag, "ev"))
+            if "n" in ev and ev["n"] > 1 or ev["type"] in ("h_snake", "p_line", "p_sweep",
+                                                           "p_rain2", "p_swoop"):
+                hx = self.X(int(spawns[-1][2]) + 12)
+                hy = self.Y(f1) - 21 * z - 6
+                c.create_polygon(hx, hy - 6, hx + 6, hy, hx, hy + 6, hx - 6, hy,
+                                 fill="#ffcc00", outline="", tags=(tag, "ev", "handle", f"h{i}"))
+        for i, (ev, f0, f1, spawns) in enumerate(lay):  # selection
+            if any(ev is s for s in self.selected):
+                bb = c.bbox(f"ev{i}")
+                if bb:
+                    c.create_rectangle(bb[0] - 3, bb[1] - 3, bb[2] + 3, bb[3] + 3,
+                                       outline="#ffcc00", dash=(4, 2), tags=("sel", f"ev{i}"))
+        c.tag_lower("bg")
+
+    # --- mouse ----------------------------------------------------------
+    def hit(self, x, y):
+        for item in reversed(self.cv.find_overlapping(x - 2, y - 2, x + 2, y + 2)):
+            tags = self.cv.gettags(item)
+            if "trail" in tags or "sel" in tags:
+                continue
+            for t in tags:
+                if t.startswith("h") and t[1:].isdigit():
+                    return int(t[1:]), "handle"
+            for t in tags:
+                if t.startswith("ev") and t[2:].isdigit():
+                    return int(t[2:]), "body"
+        return None
+
+    def hover(self, e):
+        x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        f = self.F(y)
+        self.pos.config(text=f"{f / 50:.1f}s   tick {self.f2t(f):.0f}   corsia "
+                             f"{ld.num(self.lane_at(x))}")
+
+    def press(self, e, add=False):
+        x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        h = self.hit(x, y)
+        self.drag = None
+        if h is None:
+            if not add:
+                self.selected = []
+            self.drag = ("band", x, y)
+            self.build_form()
+            self.fill_list()
+            self.redraw()
+            return
+        i, part = h
+        ev = self.events()[i]
+        if add:
+            if any(ev is s for s in self.selected):
+                self.selected = [s for s in self.selected if s is not ev]
+            else:
+                self.selected.append(ev)
+        elif not any(ev is s for s in self.selected) or part == "handle":
+            self.selected = [ev]
+        self.fill_list()
+        self.build_form()
+        self.redraw()
+        self.drag = (part, x, y, ev, False)
+
+    def motion(self, e):
+        if not self.drag:
+            return
+        x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        z = self.zoom.get()
+        if self.drag[0] == "band":
+            self.cv.delete("band")
+            self.cv.create_rectangle(self.drag[1], self.drag[2], x, y, outline="#ffcc00",
+                                     dash=(2, 2), tags="band")
+            return
+        part, x0, y0, ev, moved = self.drag
+        if part == "handle":
+            if "n" not in ev:
+                return
+            dt_f = self.t2f(ev.get("dt", 1)) or 1
+            n = max(1, int(round((self.F(y) - self.t2f(ev["t"])) / dt_f)) + 1)
+            if n != ev["n"]:
+                if not moved:
+                    self.ed.push_undo()
+                    self.drag = (part, x0, y0, ev, True)
+                ev["n"] = min(n, 60)
+                self.redraw()
+            return
+        dt = self.snap_t(self.f2t((y0 - y) / z))
+        dl = round((x - x0) / (8 * z)) / 2             # half lanes
+        if not dt and not dl:
+            return
+        if not moved:
+            self.ed.push_undo()
+            self.drag = (part, x0, y0, ev, True)
+            self.orig = [(s, json.loads(json.dumps(s))) for s in self.selected]
+        for s, o in self.orig:
+            s["t"] = max(0, o["t"] + dt)
+            if "k" in s:
+                s["k"] = clean(min(13, max(0, o["k"] + dl)))
+            if "k0" in s:
+                s["k0"] = clean(min(13, max(0, o["k0"] + dl)))
+            if "lanes" in s:
+                lanes = [clean(x + dl) for x in o["lanes"]]
+                if all(0 <= x <= 13 for x in lanes):
+                    s["lanes"] = lanes
+        self.redraw()
+
+    def release(self, e):
+        d, self.drag = self.drag, None
+        if not d:
+            return
+        if d[0] == "band":
+            self.cv.delete("band")
+            x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+            if abs(y - d[2]) < 4:
+                return
+            f1, f2 = sorted((self.F(d[2]), self.F(y)))
+            for ev, f0, fe, _ in self.layout():
+                if f1 <= f0 <= f2 and not any(ev is s for s in self.selected):
+                    self.selected.append(ev)
+            self.fill_list()
+            self.build_form()
+            self.redraw()
+        elif d[4]:
+            self.commit()
+
+    def toggle_lane(self, e):
+        """ctrl+click: a lane on / off in the selected row"""
+        x, y = self.cv.canvasx(e.x), self.cv.canvasy(e.y)
+        rows = [s for s in self.selected if "lanes" in s]
+        if not rows:
+            return
+        ev = rows[0]
+        lane = self.lane_at(x)
+        lanes = list(ev["lanes"])
+        if lane in lanes:
+            if len(lanes) == 1:
+                return
+            lanes.remove(lane)
+        else:
+            lanes = sorted(lanes + [lane])
+        self.ed.push_undo()
+        ev["lanes"] = lanes
+        self.commit()
+
+    def context(self, e):
+        y = self.cv.canvasy(e.y)
+        self.menu_f = self.F(y)
+        h = self.hit(self.cv.canvasx(e.x), y)
+        if h and not any(self.events()[h[0]] is s for s in self.selected):
+            self.selected = [self.events()[h[0]]]
+            self.fill_list()
+            self.build_form()
+            self.redraw()
+        self.menu.tk_popup(e.x_root, e.y_root)
+
+    # --- commands -------------------------------------------------------
+    def try_here(self):
+        self.ed.try_level(starttime=max(0, int(self.f2t(self.menu_f))))
+
+    def try_here_mouse(self):
+        px = self.cv.winfo_pointery() - self.cv.winfo_rooty()
+        self.menu_f = self.F(self.cv.canvasy(px))
+        self.try_here()
+
+    def copy(self):
+        if self.selected:
+            t0 = min(s["t"] for s in self.selected)
+            self.clip = [dict(json.loads(json.dumps(s)), t=s["t"] - t0) for s in self.selected]
+
+    def paste(self):
+        if not self.clip:
+            return
+        px = self.cv.winfo_pointery() - self.cv.winfo_rooty()
+        f = self.menu_f if self.menu.winfo_ismapped() else self.F(self.cv.canvasy(px))
+        t0 = max(0, self.snap_t(self.f2t(f)))
+        self.ed.push_undo()
+        new = [dict(json.loads(json.dumps(c)), t=c["t"] + t0) for c in self.clip]
+        self.events().extend(new)
+        self.selected = new
+        self.commit()
+
+    def dup_events(self):
+        if not self.selected:
+            return
+        t0 = min(s["t"] for s in self.selected)
+        t1 = max(s["t"] for s in self.selected)
+        gap = max(50, t1 - t0 + 50)
+        self.ed.push_undo()
+        new = [dict(json.loads(json.dumps(s)), t=s["t"] + gap) for s in self.selected]
+        self.events().extend(new)
+        self.selected = new
+        self.commit()
+
+    def del_events(self):
+        if not self.selected:
             return
         self.ed.push_undo()
-        del self.events()[self.ev_sel]
-        self.ev_sel = min(self.ev_sel, len(self.events()) - 1) if self.events() else None
-        self.ed.changed()
-        self.refresh()
+        lv = self.level()
+        lv[self.which.get()] = [e for e in self.events()
+                                if not any(e is s for s in self.selected)]
+        self.selected = []
+        self.commit()
 
-    def shift_events(self):
-        if self.ev_sel is None:
-            return
-        try:
-            d = int(self.shift.get())
-        except ValueError:
-            return
-        evs = self.events()
-        t0 = evs[self.ev_sel]["t"]
-        if any(e["t"] >= t0 and e["t"] + d < 0 for e in evs):
-            return
+    def insert_time(self, sign):
+        t0 = self.f2t(self.menu_f)
+        d = self.snap_t(self.f2t(250)) * sign
+        evs = [e for e in self.events() if e["t"] >= t0]
+        if not evs or any(e["t"] + d < t0 for e in evs if sign < 0):
+            if sign < 0:
+                self.bell()
+                return
         self.ed.push_undo()
         for e in evs:
-            if e["t"] >= t0:
-                e["t"] += d
-        self.sort()
-        self.ed.changed()
-        self.refresh()
+            e["t"] += d
+        self.commit()
 
     # --- form -----------------------------------------------------------
     def build_form(self):
         for w in self.form.winfo_children():
             w.destroy()
-        if self.ev_sel is None:
-            ttk.Label(self.form, text="Scegli un evento\ndalla lista o dalla timeline.").pack()
+        if len(self.selected) != 1:
+            ttk.Label(self.form, text=f"{len(self.selected)} eventi selezionati" if self.selected
+                      else "Scegli un evento sulla partitura\no trascinane uno dalla tavolozza."
+                      ).grid(row=0, column=0)
             return
-        ev = self.events()[self.ev_sel]
+        ev = self.selected[0]
         ttk.Label(self.form, text=ev["type"], font=("TkDefaultFont", 11, "bold")).grid(
             row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(self.form, text=ld.EVENT_HELP[ev["type"]], wraplength=230,
+        ttk.Label(self.form, text=ld.EVENT_HELP[ev["type"]], wraplength=280,
                   foreground="#555").grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 6))
         fields = [("t", "frame")] + ld.EVENT_TYPES[ev["type"]]
-        labels = {"t": "tempo (frame)", "model": "nemico", "pat": "traiettoria", "n": "quanti",
-                  "dt": "intervallo (frame)", "k": "corsia (0-13)", "lanes": "corsie",
-                  "dph": "sfasamento", "pol": "colore", "k0": "prima corsia",
-                  "dk": "passo corsie", "side": "lato", "section": "sezione"}
         for r, (name, kind) in enumerate(fields, start=2):
-            ttk.Label(self.form, text=labels.get(name, name)).grid(row=r, column=0, sticky="w")
-            w = self.field(name, kind, ev)
-            w.grid(row=r, column=1, sticky="we", pady=1)
-        ttk.Label(self.form, text="Corsie: 0 vicino al muro sinistro,\n13 al destro; .5 a metà.",
-                  foreground="#555").grid(row=len(fields) + 3, column=0, columnspan=2,
-                                          sticky="w", pady=6)
+            ttk.Label(self.form, text=LABELS.get(name, name)).grid(row=r, column=0, sticky="w")
+            self.field(name, kind, ev).grid(row=r, column=1, sticky="we", pady=1)
+        ttk.Label(self.form, foreground="#555",
+                  text=f"= {self.t2f(ev['t']) / 50:.1f} s dall'inizio del livello").grid(
+            row=len(fields) + 2, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
     def field(self, name, kind, ev):
         choices = {"model": ld.MODELS, "pattern": ld.PATTERNS, "pol": ld.POLARITY,
@@ -1132,25 +1603,22 @@ class LevelsTab(ttk.Frame):
             cb = ttk.Combobox(self.form, state="readonly", width=14, values=choices[kind])
             v = ev[name]
             cb.set(["sinistra", "destra"][v] if kind == "side" else (v or ""))
-
-            def pick(e, cb=cb):
-                val = cb.get()
-                self.apply(name, cb.current() if kind == "side" else val)
-            cb.bind("<<ComboboxSelected>>", pick)
+            cb.bind("<<ComboboxSelected>>", lambda e: self.apply(
+                ev, name, cb.current() if kind == "side" else cb.get()))
             return cb
         var = tk.StringVar(value=" ".join(ld.num(x) for x in ev[name]) if kind == "lanes"
                            else ld.num(ev[name]))
         if kind in ("int", "frame"):
             w = ttk.Spinbox(self.form, from_=0 if kind == "frame" else 1, to=9999,
                             increment=10 if kind == "frame" else 1, textvariable=var, width=14,
-                            command=lambda: self.apply_text(name, kind, var))
+                            command=lambda: self.apply_text(ev, name, kind, var))
         else:
             w = ttk.Entry(self.form, textvariable=var, width=16)
-        w.bind("<Return>", lambda e: self.apply_text(name, kind, var))
-        w.bind("<FocusOut>", lambda e: self.apply_text(name, kind, var))
+        w.bind("<Return>", lambda e: self.apply_text(ev, name, kind, var))
+        w.bind("<FocusOut>", lambda e: self.apply_text(ev, name, kind, var))
         return w
 
-    def apply_text(self, name, kind, var):
+    def apply_text(self, ev, name, kind, var):
         s = var.get().strip()
         try:
             if kind in ("int", "frame"):
@@ -1167,97 +1635,19 @@ class LevelsTab(ttk.Frame):
             self.bell()
             self.build_form()
             return
-        self.apply("t" if name == "t" else name, v)
+        self.apply(ev, name, v)
 
-    def apply(self, name, v):
-        if self.ev_sel is None:
-            return
-        ev = self.events()[self.ev_sel]
-        if ev.get(name) == v:
+    def apply(self, ev, name, v):
+        if ev.get(name) == v or not any(ev is e for e in self.events()):
             return
         self.ed.push_undo()
         ev[name] = v
-        self.sort()
-        self.ed.changed()
-        self.refresh()
+        self.commit()
 
-    # --- timeline -------------------------------------------------------
-    def draw_timeline(self):
-        c = self.tl
-        c.delete("all")
-        k = self.scale.get()
-        evs = self.events()
-        end = max([e["t"] + event_span(e, self.ed.project) for e in evs] + [500]) + 200
-        width = int(end * k) + 40
-        c.configure(scrollregion=(0, 0, width, 190))
-        for f in range(0, end, 50):
-            x = 20 + f * k
-            big = f % 500 == 0
-            c.create_line(x, 0, x, 190, fill="#38384c" if big else "#26263a")
-            if big or k > 0.6:
-                c.create_text(x + 2, 182, text=f"{f // 50}s", fill="#8888aa", anchor="w",
-                              font=("TkDefaultFont", 7))
-        lanes_y = {}
-        for i, e in enumerate(evs):
-            x = 20 + e["t"] * k
-            span = event_span(e, self.ed.project) * k
-            lane = 0
-            while any(x < r and x + max(span, 60) > l2
-                      for l2, r in lanes_y.get(lane, [])):
-                lane += 1
-            lanes_y.setdefault(lane, []).append((x, x + max(span, 60)))
-            y = 6 + (lane % 7) * 24
-            col = TYPE_COLOURS.get(e["type"], "#888")
-            sel = i == self.ev_sel
-            if span:
-                c.create_rectangle(x, y + 4, x + span, y + 14, fill=col, outline="",
-                                   stipple="gray50", tags=(f"ev{i}",))
-            c.create_rectangle(x - 3, y, x + 3, y + 18, fill=col,
-                               outline="white" if sel else "", width=2, tags=(f"ev{i}",))
-            label = e["type"] if e["type"] != "section" else "▤ " + str(e["section"])
-            if "model" in e:
-                label += " " + e["model"].lower()
-            c.create_text(x + 6, y + 9, text=label, anchor="w",
-                          fill="white" if sel else "#d0d0d0", font=("TkDefaultFont", 8),
-                          tags=(f"ev{i}",))
 
-    def tl_hit(self, e):
-        x, y = self.tl.canvasx(e.x), self.tl.canvasy(e.y)
-        for item in reversed(self.tl.find_overlapping(x - 3, y - 3, x + 3, y + 3)):
-            for tag in self.tl.gettags(item):
-                if tag.startswith("ev"):
-                    return int(tag[2:])
-        return None
-
-    def tl_press(self, e):
-        i = self.tl_hit(e)
-        if i is None:
-            return
-        self.ev_sel = i
-        self.tv.selection_set(str(i))
-        self.drag = (i, self.tl.canvasx(e.x), self.events()[i]["t"], False)
-        self.build_form()
-        self.draw_timeline()
-
-    def tl_motion(self, e):
-        if not self.drag:
-            return
-        i, x0, t0, moved = self.drag
-        t = max(0, int(round((t0 + (self.tl.canvasx(e.x) - x0) / self.scale.get()) / 5)) * 5)
-        ev = self.events()[i]
-        if t != ev["t"]:
-            if not moved:
-                self.ed.push_undo()
-                self.drag = (i, x0, t0, True)
-            ev["t"] = t
-            self.draw_timeline()
-
-    def tl_release(self, e):
-        if self.drag and self.drag[3]:
-            self.sort()
-            self.ed.changed()
-            self.refresh()
-        self.drag = None
+def clean(v):
+    """6.0 -> 6 (the JSON and the asm keep whole lanes whole)"""
+    return int(v) if v == int(v) else v
 
 
 def ld_number(s):

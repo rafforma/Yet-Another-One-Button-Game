@@ -1227,12 +1227,14 @@ check:
 	ldy #1
 	lda game_time_hi
 	cmp ($04),y
-	bcc leave
+	bcc wait
 	bne spawn
 	dey
 	lda game_time_lo
 	cmp ($04),y
-	bcc leave
+	bcs spawn
+wait:
+	jmp leave
 
 spawn:
 	ldy #2
@@ -1247,6 +1249,10 @@ spawn:
 	bne normal                      // sprite bosses will come here)
 	jmp advance
 normal:
+	lda ff_on                       // fast forward (test): no enemies
+	beq !+
+	jmp advance
+!:
 	jsr model_alloc
 	cmp #$ff
 	beq leave
@@ -1304,6 +1310,36 @@ leave:                              // clock: speed_frac/128 ticks per frame
 	rts
 }
 
+/*
+	Test flag :starttime=T (the level editor): the timeline runs at once up
+	to tick T, without enemies; the map sections scroll on as they would,
+	so the playfield is the one of tick T.
+*/
+ff_on:	.byte 0
+.var FF_T = cmdLineVars.containsKey("starttime") ? cmdLineVars.get("starttime").asNumber() : 0
+fast_forward: {
+	inc ff_on
+loop:
+	lda game_time_hi
+	cmp #>FF_T
+	bcc step
+	bne done
+	lda game_time_lo
+	cmp #<FF_T
+	bcs done
+step:
+	jsr game_put_enemy
+	lda stage_done
+	bne done
+	jsr scroll_update
+	lda sc_coarse
+	beq loop
+	jsr scroll_sync.now             // the move, without waiting for the border
+	jmp loop
+done:
+	dec ff_on
+	rts
+}
 game_idx_lo:	.byte 0
 game_idx_hi:	.byte 0
 game_time_hi:	.byte 0

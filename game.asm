@@ -606,6 +606,7 @@ game_reset: {
 	sta chain_pol
 	jsr set_difficulty
 	jsr start_timeline
+	jsr fast_forward                // (test flag :starttime=T)
 	
 	ldy #0	
 	ldx #1

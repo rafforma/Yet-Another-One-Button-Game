@@ -343,6 +343,169 @@ def render_section(project, section, theme, scale=1):
     return im
 
 
+
+# --- the game's rules, for the editor's score (keep in step with the asm) ---
+
+# models.asm
+MODEL_ID = {"SKULL": 1, "BAT": 4, "BEETLE": 5, "EYE": 6, "BOSS": 7, "SWOOP_L": 8, "SWOOP_R": 9}
+MODEL_SECTION0 = 24
+DIFF_SPEED = [76, 86, 96, 106, 116, 128, 140, 152, 165, 178, 192, 206, 220, 234, 246, 255]
+DIFF_SKULL = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3]
+DIFF_SLOW = [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2]
+DIFF_EYE = [80, 74, 68, 62, 56, 50, 46, 42, 38, 34, 30, 28, 26, 24, 22, 20]
+PLAY_MIN_X, PLAY_MAX_X = 120, 224
+WAVE_Y0 = 30
+SPAWN_FRAMES = 12                       # the spark before an enemy moves
+WAVE_PAT = [                            # wave_pat: dphase, shx, vy lo, vy hi, shy
+    (3, 1, 0, 1, 0xff), (2, 0, 192, 0, 0xff), (4, 1, 32, 1, 1), (4, 2, 128, 0, 0xff),
+    (5, 1, 192, 1, 0xff)]
+SWOOP_PATH = [(20, 0, 2), (16, 1, 2), (24, 2, 1), (16, 1, 0), (10, 0, 1), (1, -1, 2)]
+SINE = [int(round(52 * __import__("math").sin(i * 2 * __import__("math").pi / 256))) for i in range(256)]
+
+
+def lane(k):
+    return 120 + k * 8
+
+
+def ticks_per_frame(level_idx):
+    """the timeline clock (game_put_enemy): speed/128 ticks a frame"""
+    return DIFF_SPEED[min(level_idx, 15)] / 128
+
+
+class Rng:
+    """levels.asm rand(): the same numbers at every build, in build order"""
+    def __init__(self):
+        self.v = 4242
+
+    def __call__(self, n):
+        self.v = (self.v * 75 + 74) % 65537
+        return self.v % n
+
+
+def expand(ev, rng, project):
+    """the spawns of an event: (t, model, x, y byte), as the macros make them"""
+    k, t = ev["type"], ev["t"]
+    pol = 1 if ev.get("pol") == "DARK" else 0
+    m = MODEL_ID.get(ev.get("model"), 0)
+    hy = lambda ph: 0x80 + (ph % 8) * 16 + PATTERNS.index(ev["pat"])
+    if k == "section":
+        n = [s["name"] for s in project["sections"]].index(ev["section"])
+        return [(t, MODEL_SECTION0 + n, 0, 50)]
+    if k == "h_snake":
+        return [(t + i * ev["dt"], m, lane(ev["k"]) + pol, hy(0)) for i in range(ev["n"])]
+    if k == "h_row":
+        return [(t, m, lane(l) + pol, hy(i * ev["dph"])) for i, l in enumerate(ev["lanes"])]
+    if k == "p_line":
+        return [(t + i * ev["dt"], m, lane(ev["k"]) + pol, 50) for i in range(ev["n"])]
+    if k == "p_sweep":
+        return [(t + i * ev["dt"], m, lane(ev["k0"] + i * ev["dk"]) + pol, 50)
+                for i in range(ev["n"])]
+    if k == "p_rain2":
+        return [(t + i * ev["dt"], m, lane(rng(14)) + i % 2, 50) for i in range(ev["n"])]
+    if k == "p_row":
+        return [(t, m, lane(l) + pol, 50) for l in ev["lanes"]]
+    if k == "p_swoop":
+        if ev["side"] == 0:
+            return [(t + i * ev["dt"], MODEL_ID["SWOOP_L"], lane(1) + pol, 50) for i in range(ev["n"])]
+        return [(t + i * ev["dt"], MODEL_ID["SWOOP_R"], lane(10) + pol, 50) for i in range(ev["n"])]
+    if k == "boss":
+        return [(t, MODEL_ID["BOSS"], lane(3), 50)]
+    raise ValueError(k)
+
+
+def expand_all(project, short=False):
+    """per level: per event, its spawns (the random lanes follow the build
+    order: every level, from the first)"""
+    rng = Rng()
+    out = []
+    for lv in project["levels"]:
+        evs = lv.get("short") if short and lv.get("short") else lv["events"]
+        out.append([expand(e, rng, project) for e in evs])
+    return out
+
+
+def sine(phase, sh):
+    if sh == 0xff:
+        return 0
+    return SINE[phase & 255] >> sh
+
+
+def simulate(spawn, level_idx):
+    """[(x, y)] a frame, from the spawn until it leaves (sprite coordinates)"""
+    t, m, x, yb = spawn
+    lv = min(level_idx, 15)
+    x = int(x)
+    pts = []
+    if yb >= 0x80:                                  # a horde
+        pat = WAVE_PAT[yb & 15]
+        dph, shx, vyl, vyh, shy = pat
+        ph = (yb & 0x70) * 2
+        wx = x
+        y = WAVE_Y0
+        pts += [(x, y)] * SPAWN_FRAMES
+        wy = ((WAVE_Y0 - sine(ph + 64, shy)) & 255) * 256
+        while len(pts) < 2000:
+            ph = (ph + dph) & 255
+            wy += vyl + vyh * 256
+            if wy >= 65536:
+                break
+            y = (wy >> 8) + sine(ph + 64, shy)
+            if not 0 <= y < 250:
+                break
+            x = (wx + sine(ph, shx)) & 255
+            pts.append((x, y))
+        return pts
+    y = yb
+    pts += [(x, y)] * SPAWN_FRAMES
+    dx, var, var2, seg = 0, 0, 0, 0
+    while len(pts) < 2000:
+        dy = 0
+        if m == MODEL_ID["SKULL"]:
+            dy = DIFF_SKULL[lv]
+        elif m == MODEL_ID["BEETLE"]:
+            dy = DIFF_SLOW[lv]
+        elif m == MODEL_ID["BAT"]:
+            dy = DIFF_SLOW[lv]
+            if dx == 0:
+                dx = 2
+            var += 1
+            if var % 16 == 0:
+                dx = -dx
+            if x < PLAY_MIN_X + 2:
+                dx = 2
+            if x >= PLAY_MAX_X - 2:
+                dx = -2
+        elif m == MODEL_ID["EYE"]:
+            if var2 == 0:
+                dy = 2
+                if y >= 80:
+                    var2, var, dy = 1, 25, 0
+            elif var2 >= 4:
+                dy = 2
+            else:
+                var -= 1
+                if var == 0:
+                    var = DIFF_EYE[lv]
+                    var2 += 1
+        elif m in (MODEL_ID["SWOOP_L"], MODEL_ID["SWOOP_R"]):
+            if var2 == 0 and seg < len(SWOOP_PATH):
+                var2, dx, dsy = SWOOP_PATH[seg]
+                if m == MODEL_ID["SWOOP_R"]:
+                    dx = -dx
+                seg += 1
+                swoop_dy = dsy
+            dy = swoop_dy if seg else 2
+            if var2:
+                var2 -= 1
+        else:
+            break
+        x = (x + dx) & 255
+        y += dy
+        if y >= 250:
+            break
+        pts.append((x, y))
+    return pts
+
 def main():
     project = load()
     try:
