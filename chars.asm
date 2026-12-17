@@ -283,7 +283,7 @@ seed:	.byte $5a
 	MERGE_BUF that ORs the backdrop into those bytes (only on the pixels
 	BG_UNION may light: the backdrop lights its left column only, so that
 	it stays short), one routine per row of the characters; every frame
-	bg_merge (main loop) runs the rows whose backdrop row changed. The characters are
+	bg_merge (end of IRQ1) runs the rows whose backdrop row changed. The characters are
 	the same in every cell, as the pattern is 8 pixels tall, like them.
 */
 // the playfield empty, after clearscreen: backdrop cells, their colour RAM
@@ -329,8 +329,8 @@ out:
 }
 bg_h:	.byte 0                         // half * 2
 
-// IRQ1, once a frame: the backdrop moves (the tiles' holes follow in the
-// main loop: bg_merge)
+// IRQ1, once a frame: the backdrop moves (the tiles' holes follow at its
+// exit: bg_late)
 bg_tick: {
 	lda bg_fr
 	clc
@@ -367,11 +367,23 @@ bg_phase: {
 	rts
 }
 
-// The main loop, once a frame, after the move (not in IRQ1: up to some 20
-// raster lines, and the sprites of the top must be set there; not
-// reentrant): the rows of the characters whose backdrop row changed,
-// merged again. Halfway through, the screen shows a 1 pixel step in the
-// holes for a frame at most; a row read while IRQ1 changes it runs again.
+// At the exit of IRQ1 (bg_late, from retirq: after the sprites of the top
+// are set, IRQ acknowledged, so a raster IRQ due meanwhile comes late, not
+// lost), before the playfield shows: the rows of the characters whose
+// backdrop row changed, merged again, in the same frame as the backdrop
+// (a frame later the holes jumped a pixel each step). Not reentrant: IRQs
+// only, they do not nest.
+bg_late: {
+	lda bg_due
+	bne !+
+	rts
+!:
+	lda #0
+	sta bg_due
+	jmp bg_merge
+}
+bg_due:	.byte 0
+
 bg_merge: {
 	lda bg_ready
 	bne !+

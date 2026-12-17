@@ -22,8 +22,9 @@
 > other tiles where their transparency layer (Tiles tab, "Disegna su: trasparenze")
 > says so: at each level's
 > start `bg_gen` writes code (at $a800) that merges it into the level's
-> characters, and every frame the main loop runs again the rows whose
-> backdrop row changed (not the IRQ at the top: the sprites are set there). Sections carry destructible turrets
+> characters, and every frame, at the end of the IRQ at the top (after the
+> sprites, before the playfield shows), the rows whose backdrop row changed
+> run again. Sections carry destructible turrets
 > (`turrets.asm`): 2x2-character ones stamped on the map, which leave a
 > wreck, or sprites that follow the scroll; each type has its life, fire
 > (none, straight, aimed, fans of 3 / 5), rate and points.

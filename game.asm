@@ -301,6 +301,7 @@ initraster:  {
 	
 	
 	asl $d019
+	jsr bg_late                     // IRQ1's exit: the holes of the tiles
 
 	loadregs()
 	//rti
@@ -346,6 +347,7 @@ irq1: {
 	lda d011v                       // the fine scroll for this frame
 	sta d011f
 	jsr bg_tick                     // the backdrop moves (before the playfield)
+	inc bg_due                      // and the tiles' holes, at the exit (bg_late)
 	jsr sfx_update
 		
 		
@@ -472,7 +474,6 @@ flashdone:
 	jsr scroll_update
 	jsr draw_power
 	jsr scroll_sync                 // playfield: the move in the lower border
-	jsr bg_merge                    // the backdrop in the holes of the tiles
 	
 .if (flagpause) {
 	lda pause
