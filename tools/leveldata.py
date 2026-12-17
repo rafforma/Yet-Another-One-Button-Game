@@ -7,7 +7,10 @@ PROJECT
 	tiles:    super tiles, 4 x 4 multicolour characters (16 x 32 fat
 	          pixels). Each: name, colour (0-7, colour RAM: the accents,
 	          colour RAM), pixels (32 strings of 16 digits 0-3:
-	          0 background, 1 $d022 dark, 2 $d023 structure, 3 accent).
+	          0 background, 1 $d022 dark, 2 $d023 structure, 3 accent),
+	          holes (optional, the transparency layer: 32 strings of 16
+	          "0"/"1"; the backdrop shows where a pixel is 0 under a 1.
+	          Without it only blank characters show the backdrop).
 	sections: map sections, scrolled into view by a "section" event.
 	          Each: name, rows (top to bottom, 4 tile names each),
 	          turrets: [{type, col, row, pol}] (col 0-15, row: character
@@ -104,10 +107,45 @@ def new_turret(name, kind="char"):
             "sprite": "TURRET", "intact": blank_turret_pixels(), "wreck": blank_turret_pixels()}
 
 
+EMPTY_KEY = bytes(8) + bytes([255] * 8)  # a blank character: the backdrop's own
+
+
+def cell_key(px, cy, cx, holes=None):
+    """a character of a drawing: its 8 bytes, then 8 of holes: the bit pairs
+    where the backdrop shows, pen 0 under the transparency layer (holes:
+    rows of "0" / "1" like the pixels; none: no holes). A blank character
+    is always the backdrop's own (EMPTY_KEY)."""
+    data, mask = [], []
+    for y in range(8):
+        row = px[cy * 8 + y][cx * 4:cx * 4 + 4]
+        lay = holes[cy * 8 + y][cx * 4:cx * 4 + 4] if holes else "0000"
+        data.append(sum(int(v) << (6 - 2 * x) for x, v in enumerate(row)))
+        mask.append(sum(3 << (6 - 2 * x) for x, v in enumerate(row) if v == "0" and lay[x] == "1"))
+    if not any(data):
+        return EMPTY_KEY
+    return bytes(data + mask)
+
+
+def blank_holes():
+    return ["0" * TW for _ in range(TH)]
+
+
+def see_through(tile, x, y):
+    """does the backdrop show at this pixel of a tile (its layer, or a blank
+    character, or the 'empty' tile)"""
+    px = tile["pixels"]
+    if px[y][x] != "0":
+        return False
+    if tile["name"] == "empty" or tile.get("holes") and tile["holes"][y][x] == "1":
+        return True
+    cx, cy = x // 4 * 4, y // 8 * 8
+    return not any(v != "0" for r in px[cy:cy + 8] for v in r[cx:cx + 4])
+
+
 def turret_cells(px):
-    """the 4 characters of a char turret: top left, top right, bottom left, bottom right"""
-    return [bytes(sum(int(px[cy * 8 + y][cx * 4 + x]) << (6 - 2 * x) for x in range(4))
-                  for y in range(8)) for cy in range(2) for cx in range(2)]
+    """the 4 characters of a char turret: top left, top right, bottom left,
+    bottom right (cell_key)"""
+    return [cell_key(px, cy, cx) for cy in range(2) for cx in range(2)]
 
 
 CHAR_KINDS = ("char", "block")           # drawn in characters on the map
@@ -150,15 +188,14 @@ def blank_pixels():
     return ["0" * TW for _ in range(TH)]
 
 
-def tile_cells(pixels):
-    """the 16 characters of a super tile, row by row, 8 bytes each"""
-    out = []
-    for cy in range(4):
-        for cx in range(4):
-            out.append(bytes(
-                sum(int(pixels[cy * 8 + y][cx * 4 + x]) << (6 - 2 * x) for x in range(4))
-                for y in range(8)))
-    return out
+def tile_cells(pixels, holes=None):
+    """the 16 characters of a super tile, row by row (cell_key: 8 bytes of
+    data, 8 of holes)"""
+    return [cell_key(pixels, cy, cx, holes) for cy in range(4) for cx in range(4)]
+
+
+def tile_keys(tile):
+    return tile_cells(tile["pixels"], tile.get("holes"))
 
 
 def turret_chars(project):
@@ -216,11 +253,6 @@ def backdrop_union(project):
     return m
 
 
-def transparent_mask(b):
-    """the bit pairs of a character byte that are background (00)"""
-    return sum(3 << (2 * k) for k in range(4) if (b >> (2 * k)) & 3 == 0)
-
-
 MERGE_BUF = 2048                        # chars.asm: room for bg_gen's code ($a800)
 MERGE_CYCLES = 2200                     # the most bg_merge may take in a frame (IRQ1)
 
@@ -240,7 +272,7 @@ def merge_plan(chars, pixels):
     for j in range(8):
         last, sz, cy = None, 1, 6 + 6 + 5 + 30
         for _, d in chars:
-            m = transparent_mask(d[j]) & union
+            m = d[8 + j] & union
             if not m:
                 continue
             if m != last:
@@ -257,7 +289,7 @@ def merge_plan(chars, pixels):
 
 def pack_chars(tiles, extra=()):
     """(chars [(code, data)], codes of every tile, codes dict) or ValueError"""
-    codes = {bytes(8): CH_BG}
+    codes = {EMPTY_KEY: CH_BG}
     chars, st = [], []
 
     over = []                                   # past the free codes: counted only
@@ -275,7 +307,7 @@ def pack_chars(tiles, extra=()):
             fresh(data, data)
         return codes[data]
     for t in tiles:
-        st.append([code(d) for d in tile_cells(t["pixels"])])
+        st.append([code(d) for d in tile_keys(t)])
     for d in extra:
         if isinstance(d, tuple):                # a code of its own
             fresh(d[0], d[1])
@@ -287,10 +319,10 @@ def pack_chars(tiles, extra=()):
 
 
 def count_chars(tiles, project=None):
-    seen = {bytes(8)}
+    seen = {EMPTY_KEY}
     own = 0
     for t in tiles:
-        seen.update(tile_cells(t["pixels"]))
+        seen.update(tile_keys(t))
     if project:
         for d in turret_chars(project):
             if isinstance(d, tuple):
@@ -539,6 +571,8 @@ def tiles_asm(project):
     tix = {t["name"]: i for i, t in enumerate(types)}
     out = ["// generated by tools/leveldata.py from levels/project.json: do not edit",
            f".var SUPER_TILES = {len(supers)}",
+           ".var BG_MASKS = $bc00      // the holes of the level's characters, 8 bytes a code",
+           "                           // from $40 (level_load; bg_gen in chars.asm)",
            "st_chars:       // 16 codes per super tile, row by row (the level's: level_load)",
            f"\t.fill SUPER_TILES*16, $20"]
     out.append("st_ptr_lo:\t.byte " + ",".join(f"<(st_chars+{i * 16})" for i in range(len(supers))))
@@ -570,11 +604,13 @@ def tiles_asm(project):
             chars, st, codes = level_charset(project, lv, supers, sec_rows)
         except ValueError as e:
             raise ValueError(f"level {n}" + (" (short)" if tag else "") + f": {e}")
-        cs = bytearray()
+        cs, holes = bytearray(), bytearray()
         for code, data in chars:                # codes from $40 up, $a0 kept
             while 0x40 + len(cs) // 8 < code:
                 cs += bytes([0xff] * 8)         # (only $a0: the reversed space)
-            cs += data
+                holes += bytes(8)
+            cs += data[:8]
+            holes += data[8:]
         ncodes = len(cs) // 8
         wreck = bytearray()
         for t in types:
@@ -586,8 +622,8 @@ def tiles_asm(project):
                 for k in range(4):
                     info[codes[("block", t["name"], k)] - FREE_RANGE[0]] = i * 4 + k
         recs = []
-        for data, dst in ((bytes(cs), "bank+$2000+$40*8"), (bytes(wreck), "tt_wreck"),
-                          (bytes(info), "bk_info")):
+        for data, dst in ((bytes(cs), "bank+$2000+$40*8"), (bytes(holes), "BG_MASKS"),
+                          (bytes(wreck), "tt_wreck"), (bytes(info), "bk_info")):
             if data:
                 recs.append((data, dst))
         runs = []                               # super tiles: runs of indices
@@ -765,7 +801,7 @@ def render_tile(tile, theme, scale=1, back=None):
     rows = tile["pixels"]
     for y, row in enumerate(rows):
         for x, v in enumerate(row):
-            if back and v == "0":                # the backdrop through the holes
+            if back and v == "0" and see_through(tile, x, y):   # the backdrop
                 v = back[y % len(back)][x % len(back[0])]
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
@@ -782,8 +818,9 @@ def render_turret(pixels, theme, colour, scale=1, back=None):
     px = im.load()
     for y, row in enumerate(pixels):
         for x, v in enumerate(row):
-            if back and v == "0":
-                v = back[y % len(back)][x % len(back[0])]
+            if back and v == "0" and not any(
+                    c != "0" for r in pixels[y // 8 * 8:y // 8 * 8 + 8] for c in r[x // 4 * 4:x // 4 * 4 + 4]):
+                v = back[y % len(back)][x % len(back[0])]   # blank characters only
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
         im = im.resize((16 * scale, 16 * scale), Image.NEAREST)

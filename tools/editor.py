@@ -245,6 +245,7 @@ class TilesTab(ttk.Frame):
         self.sel = 1 if len(ed.project["tiles"]) > 1 else 0
         self.pen = tk.IntVar(value=2)
         self.tool = tk.StringVar(value="pen")
+        self.layer = tk.StringVar(value="px")
         self.stroke = False
 
         left = ttk.Frame(self)
@@ -264,9 +265,9 @@ class TilesTab(ttk.Frame):
                             highlightthickness=0, cursor="pencil")
         self.cv.pack()
         for b in ("<Button-1>", "<B1-Motion>"):
-            self.cv.bind(b, lambda e: self.paint(e, self.pen.get()))
+            self.cv.bind(b, lambda e: self.paint(e, self.pen.get(), True))
         for b in ("<Button-3>", "<B3-Motion>"):
-            self.cv.bind(b, lambda e: self.paint(e, 0))
+            self.cv.bind(b, lambda e: self.paint(e, 0, False))
         self.cv.bind("<ButtonRelease-1>", self.end_stroke)
         self.cv.bind("<ButtonRelease-3>", self.end_stroke)
         self.cv.bind("<Motion>", self.hover)
@@ -291,6 +292,17 @@ class TilesTab(ttk.Frame):
             sw.pack(side="left")
             ttk.Radiobutton(f, text=txt, variable=self.pen, value=v).pack(side="left")
             self.pen_btns.append(sw)
+        ttk.Label(right, text="Disegna su").pack(anchor="w", pady=(8, 0))
+        ttk.Radiobutton(right, text="pixel", variable=self.layer, value="px",
+                        command=self.refresh).pack(anchor="w")
+        ttk.Radiobutton(right, text="trasparenze (sfondo lontano)", variable=self.layer,
+                        value="holes", command=self.refresh).pack(anchor="w")
+        hf = ttk.Frame(right)
+        hf.pack(fill="x")
+        ttk.Button(hf, text="Tutto il nero", command=lambda: self.all_holes(True)).pack(
+            side="left", fill="x", expand=True)
+        ttk.Button(hf, text="Nessuna", command=lambda: self.all_holes(False)).pack(
+            side="left", fill="x", expand=True)
         ttk.Label(right, text="Strumento").pack(anchor="w", pady=(8, 0))
         for v, txt in (("pen", "matita"), ("fill", "riempi"), ("line_h", "riga orizzontale"),
                        ("line_v", "riga verticale")):
@@ -339,9 +351,9 @@ class TilesTab(ttk.Frame):
         sp.bind("<FocusOut>", self.set_bspeed)
         ttk.Label(sf, text="(la mappa: 128)").pack(side="left")
         ttk.Label(far, foreground="#555", wraplength=230, justify="left", text=(
-            "Un carattere ripetuto in ogni cella vuota, e visto attraverso i buchi "
-            "(penna 0) di tutti i tile, torrette e blocchi: il gioco li fonde a ogni "
-            "passo. Scorre sempre, anche quando la mappa è ferma: se è più lento "
+            "Un carattere ripetuto in ogni cella vuota (anche i caratteri vuoti dei "
+            "tile e delle torrette) e visto attraverso il nero dei tile dove il loro "
+            "layer 'trasparenze' lo dice: il gioco li fonde a ogni passo. Scorre sempre, anche quando la mappa è ferma: se è più lento "
             "della mappa sembra lontano. Velocità in 256esimi di pixel per frame. "
             "Penna come per i tile (1 blu, 2 azzurro, 3 il colore del tile "
             "'empty', o del tile in cui si trova).\n"
@@ -458,11 +470,16 @@ class TilesTab(ttk.Frame):
         t = self.tile()
         pal = ld.tile_palette(self.ed.theme.get(), t["colour"])
         self.cv.delete("all")
+        on = self.layer.get() == "holes"
         for y, row in enumerate(t["pixels"]):
             for x, v in enumerate(row):
+                see = v == "0" and ld.see_through(t, x, y)
                 self.cv.create_rectangle(x * self.CW, y * self.CH, (x + 1) * self.CW,
-                                         (y + 1) * self.CH, fill=hexrgb(pal[int(v)]),
-                                         outline="#303030" if v == "0" else "")
+                                         (y + 1) * self.CH,
+                                         fill="#1e3a48" if see and (on or self.sel == 0) else
+                                         "#101c24" if see else hexrgb(pal[int(v)]),
+                                         outline="#4a90b0" if see and on else
+                                         "#303030" if v == "0" else "")
         for x in range(1, 4):                       # the character grid
             self.cv.create_line(x * 4 * self.CW, 0, x * 4 * self.CW, ld.TH * self.CH,
                                 fill="#ff8000")
@@ -491,10 +508,10 @@ class TilesTab(ttk.Frame):
     def draw_info(self):
         t = self.tile()
         others = [x for i, x in enumerate(self.tiles()) if i != self.sel]
-        seen = {bytes(8)}
+        seen = {ld.EMPTY_KEY}
         for x in others:
-            seen.update(ld.tile_cells(x["pixels"]))
-        mine = set(ld.tile_cells(t["pixels"])) - {bytes(8)}
+            seen.update(ld.tile_keys(x))
+        mine = set(ld.tile_keys(t)) - {ld.EMPTY_KEY}
         new = len(mine - seen)
         used = [s["name"] for s in self.ed.project["sections"]
                 if any(t["name"] in r for r in s["rows"])]
@@ -518,12 +535,14 @@ class TilesTab(ttk.Frame):
         self.ed.changed(tiles=True)
         self.refresh()
 
-    def paint(self, e, v):
+    def paint(self, e, v, left=True):
         if self.sel == 0:
             return
         c = self.cell(e)
         if not c:
             return
+        if self.layer.get() == "holes":
+            return self.paint_holes(c, left)
         x, y = c
         px = [list(r) for r in self.tile()["pixels"]]
         tool = self.tool.get()
@@ -553,6 +572,57 @@ class TilesTab(ttk.Frame):
             self.stroke = True
         self.set_pixels(["".join(r) for r in px])
 
+    def paint_holes(self, c, on):
+        """the transparency layer: left button on, right off; 'riempi' takes
+        the black pixels joined to the one clicked"""
+        x, y = c
+        t = self.tile()
+        px = t["pixels"]
+        hl = [list(r) for r in (t.get("holes") or ld.blank_holes())]
+        v = "1" if on else "0"
+        tool = self.tool.get()
+        if tool == "fill":
+            if self.stroke or px[y][x] != "0":
+                return
+            todo, seen = [(x, y)], set()
+            while todo:
+                a, b = todo.pop()
+                if (a, b) in seen or not (0 <= a < ld.TW and 0 <= b < ld.TH) or px[b][a] != "0":
+                    continue
+                seen.add((a, b))
+                hl[b][a] = v
+                todo += [(a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)]
+        elif tool == "line_h":
+            hl[y] = [v] * ld.TW
+        elif tool == "line_v":
+            for r in hl:
+                r[x] = v
+        else:
+            if hl[y][x] == v:
+                return
+            hl[y][x] = v
+        if not self.stroke:
+            self.ed.push_undo()
+            self.stroke = True
+        self.set_holes(["".join(r) for r in hl])
+
+    def set_holes(self, holes):
+        t = self.tile()
+        if holes and any("1" in r for r in holes):
+            t["holes"] = holes
+        else:
+            t.pop("holes", None)
+        self.ed.changed(tiles=True)
+        self.refresh()
+
+    def all_holes(self, on):
+        if not self.guard():
+            return
+        self.ed.push_undo()
+        px = self.tile()["pixels"]
+        self.set_holes(["".join("1" if on and v == "0" else "0" for v in r) for r in px]
+                       if on else None)
+
     def end_stroke(self, e):
         self.stroke = False
         self.ed.update_status()
@@ -571,11 +641,19 @@ class TilesTab(ttk.Frame):
         self.ed.changed(tiles=True)
         self.reload()
 
-    def transform(self, f):
+    def transform(self, f, holes=None):
+        """f on the pixels and on the transparency layer (or holes: the layer)"""
         if not self.guard():
             return
         self.ed.push_undo()
-        self.set_pixels(f(self.tile()["pixels"]))
+        t = self.tile()
+        if holes is not None or t.get("holes"):
+            h = holes if holes is not None else f(t["holes"])
+            if h and any("1" in r for r in h):
+                t["holes"] = list(h)
+            else:
+                t.pop("holes", None)
+        self.set_pixels(f(t["pixels"]))
 
     def mirror(self):
         self.transform(lambda p: [r[::-1] for r in p])
@@ -590,7 +668,7 @@ class TilesTab(ttk.Frame):
         self.transform(f)
 
     def clear(self):
-        self.transform(lambda p: ld.blank_pixels())
+        self.transform(lambda p: ld.blank_pixels(), holes=[])
 
     def copy_from(self):
         names = [t["name"] for t in self.tiles()]
@@ -598,7 +676,7 @@ class TilesTab(ttk.Frame):
                                       parent=self)
         if name in names:
             src = self.ed.tile_by_name(name)
-            self.transform(lambda p: list(src["pixels"]))
+            self.transform(lambda p: list(src["pixels"]), holes=list(src.get("holes") or []))
 
     def names(self):
         return {t["name"] for t in self.tiles()}
@@ -619,6 +697,8 @@ class TilesTab(ttk.Frame):
             self.ed.push_undo()
             self.tiles().insert(self.sel + 1, {"name": name, "colour": t["colour"],
                                                "pixels": list(t["pixels"])})
+            if t.get("holes"):
+                self.tiles()[self.sel + 1]["holes"] = list(t["holes"])
             self.sel += 1
             self.ed.changed(tiles=True)
             self.reload()

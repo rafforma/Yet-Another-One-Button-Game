@@ -21,6 +21,7 @@
 .var POOL_FIRST  = $b0               // $b0-$d7: characters made on the fly (bullets
 .var POOL_N      = 40                // over the tiles, "software sprites")
 .var MERGE_BUF   = $a800             // bg_gen's code, after the charset: up to $afff
+                                    // BG_MASKS: tiles.asm (the holes, 8 bytes a code)
 .var TILE_MC     = $b800             // copies of the tile characters (tiles_mc)
 .var TILE_MC_BASE = TILE_MC - $40*8  // ($40 .. POOL_FIRST-1), made at the start
 .var zp_ss       = $22               // software sprites: source, destination (BASIC
@@ -276,8 +277,9 @@ seed:	.byte $5a
 	bg_y - yfine + 8 * bg_par (mod 16) in the characters, so on the screen
 	the pattern is at bg_y whatever the scroll: one of the 16 copies
 	(bg_copies, tiles.asm) goes into the charset when that changes, 32 bytes.
-	THROUGH THE HOLES: the tile characters show it too, where their pixels
-	are background (00). At the level's start bg_gen writes code at
+	THROUGH THE HOLES: the tile characters show it too, where the editor's
+	transparency layer says (BG_MASKS, from level_load: 00 pixels can
+	be solid black too). At the level's start bg_gen writes code at
 	MERGE_BUF that ORs the backdrop into those bytes (only on the pixels
 	BG_UNION may light: the backdrop lights its left column only, so that
 	it stays short), one routine per row of the characters; every frame
@@ -439,8 +441,13 @@ char:
 	ldy #0
 	lda (zp_ss),y
 	sta bg_b
-	tay
-	lda tmask,y
+	lda zp_ss                       // its holes: the same place in BG_MASKS
+	sta zp_sg
+	lda zp_ss+1
+	clc
+	adc #>(BG_MASKS-(CHARSET+$40*8))
+	sta zp_sg+1
+	lda (zp_sg),y
 	and #BG_UNION
 	beq skip
 	cmp bg_m
@@ -525,7 +532,8 @@ bg_n:	.byte 0
 bg_c:	.byte 0
 bg_b:	.byte 0
 bg_m:	.byte 0
-tmask:	.fill 256, ((i&3)==0 ? 3 : 0) | ((i&$0c)==0 ? $0c : 0) | ((i&$30)==0 ? $30 : 0) | ((i&$c0)==0 ? $c0 : 0)
+.assert "BG_MASKS: CHARSET+$200 apart by whole pages", <(BG_MASKS-(CHARSET+$40*8)), 0
+.assert "BG_MASKS under $bfff", BG_MASKS+$70*8 <= $bfff, true
 
 bg_fr:	.byte 0
 bg_y:	.byte 0
