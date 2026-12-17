@@ -13,7 +13,27 @@
 	moves the others one row down. turrets_update (every frame) places the
 	sprites, fires and writes the wrecks; turret_hit (bullets_update) is
 	the player's bullets against the char ones.
+
+	BLOCKS (kind 2) are destructible tiles: 2 x 2 characters of the map,
+	nothing else, so there may be any number of them. Their characters
+	have codes of their own: bk_info (tiles.asm) gives type and corner of
+	a code, so a bullet entering such a cell (block_hit) has hit it. The
+	hits are counted in a small table (the last BK_MAX blocks hit, their
+	rows follow the moves); the last one writes the wreck.
 */
+.var BK_MAX = 8
+bk_on:	.fill BK_MAX, 0
+bk_row:	.fill BK_MAX, 0                 // screen row of the top ($ff: above the screen)
+bk_col:	.fill BK_MAX, 0                 // screen column of the left
+bk_hits:	.fill BK_MAX, 0
+bk_next:	.byte 0                         // the place to take when all are used
+bq_n:	.byte 0                         // destroyed: the wrecks, next frame
+bq_row:	.fill 4, 0
+bq_col:	.fill 4, 0
+bq_type:	.fill 4, 0
+wr_row:	.byte 0                         // wreck_at
+wr_col:	.byte 0
+wr_type:	.byte 0
 .var TU_MAX = 8                       // at the same time (tools/leveldata.py)
 
 tu_on:	.fill TU_MAX, 0
@@ -42,6 +62,12 @@ turrets_reset: {
 	dex
 	bpl !-
 	sta tp_n
+	sta bq_n
+	ldx #BK_MAX-1
+!:
+	sta bk_on,x
+	dex
+	bpl !-
 	rts
 }
 
@@ -97,6 +123,17 @@ out:
 
 // after the move (scroll_sync): one row down, the new ones in at row 0
 turrets_shift: {
+	ldx #BK_MAX-1                   // blocks being hit: one row down
+bk_next_row:
+	inc bk_row,x
+	lda bk_row,x
+	cmp #25
+	bcc !+
+	lda #0                          // out of the screen: free
+	sta bk_on,x
+!:
+	dex
+	bpl bk_next_row
 	ldx #TU_MAX-1
 next:
 	lda tu_on,x
@@ -214,6 +251,19 @@ tu_top: {
 
 // every frame: sprites on the map, shots, wrecks
 turrets_update: {
+	ldx bq_n                        // destroyed blocks: their wrecks
+	beq tur
+	dex
+	stx bq_n
+	lda bq_row,x
+	sta wr_row
+	lda bq_col,x
+	sta wr_col
+	lda bq_type,x
+	sta wr_type
+	jsr wreck_at
+	jmp turrets_update
+tur:
 	ldx #TU_MAX-1
 next:
 	lda tu_on,x
@@ -312,22 +362,39 @@ done:
 // X = char turret destroyed: its wreck on the screen (the bullets off it
 // first, so that they don't put the turret back when they move)
 tu_wreck: {
-	stx tu_x
-	jsr bullets_hide
-	jsr ebullets_hide
-	ldx tu_x
 	lda #0
 	sta tu_on,x
+	lda tu_row,x
+	sta wr_row
+	lda tu_col,x
+	clc
+	adc #COL_LEFT
+	sta wr_col
 	lda tu_type,x
+	sta wr_type
+	stx tu_x
+	jsr wreck_at
+	ldx tu_x
+	rts
+}
+
+// the wreck of type wr_type at screen row wr_row, column wr_col (its top
+// left); the bullets come off the screen first (they keep what is under them)
+wreck_at: {
+	jsr bullets_hide
+	jsr ebullets_hide
+	lda wr_type
 	asl
 	asl
 	sta tu_l                        // its wreck codes
-	ldy tu_row,x
+	ldy wr_row
+	cpy #25                         // (top row above the screen: $ff)
+	bcs !+
 	jsr half
-	ldx tu_x
+!:
 	inc tu_l
 	inc tu_l
-	ldy tu_row,x
+	ldy wr_row
 	iny
 	cpy #25
 	bcs out
@@ -342,11 +409,7 @@ half:
 	and #1
 	asl
 	sta bg_h
-	ldx tu_x
-	lda tu_col,x
-	clc
-	adc #COL_LEFT
-	tay
+	ldy wr_col
 	ldx tu_l
 	lda tt_wreck,x
 	jsr bg_fix
@@ -453,3 +516,187 @@ out:
 	ldx tu_x
 	rts
 }
+
+/*
+	Player bullet bu_i (bullets_update, its new place: pb_hy, bu_l / bu_r)
+	against the blocks: the character of its top cell, at its left and at
+	its right. Carry set: hit (the bullet goes).
+*/
+block_hit: {
+	ldx bu_i
+	jsr fine_half                   // the row on the screen, as pb_put
+	sta bh_t
+	lda pb_hy,x
+	sec
+	sbc bh_t
+	cmp #50
+	bcs no
+	lsr
+	sta bh_row
+	tay
+	lda scr_lo,y
+	sta zp_scr
+	lda scr_hi,y
+	sta zp_scr+1
+	lda bu_l
+	jsr cell
+	bcs yes
+	lda bu_r
+	sec
+	sbc #1
+	jsr cell
+	bcs yes
+no:
+	clc
+	rts
+yes:
+	jsr hit
+	sec
+	rts
+
+// A = x: carry set if the cell there is a block (bh_col, bh_info)
+cell:
+	sec
+	sbc #24
+	lsr
+	lsr
+	lsr
+	cmp #COL_LEFT
+	bcc !+
+	cmp #COL_RIGHT+1
+	bcs !+
+	sta bh_col
+	tay
+	lda (zp_scr),y
+	sec
+	sbc #$40
+	bcc !+
+	cmp #$70
+	bcs !+
+	tay
+	lda bk_info,y
+	cmp #$ff
+	beq !+
+	sta bh_info
+	sec
+	rts
+!:
+	clc
+	rts
+
+hit:
+	lda bh_info                     // its top left
+	and #1
+	eor #$ff
+	sec
+	adc bh_col
+	sta bh_col
+	lda bh_info
+	and #2
+	lsr
+	eor #$ff
+	sec
+	adc bh_row
+	sta bh_row
+	lda bh_info
+	lsr
+	lsr
+	sta bh_type
+	ldx #BK_MAX-1                   // hit before?
+!:
+	lda bk_on,x
+	beq nx
+	lda bk_row,x
+	cmp bh_row
+	bne nx
+	lda bk_col,x
+	cmp bh_col
+	beq found
+nx:
+	dex
+	bpl !-
+	ldx #BK_MAX-1                   // a free place
+!:
+	lda bk_on,x
+	beq new
+	dex
+	bpl !-
+	ldx bk_next                     // none: the oldest, more or less
+	inx
+	cpx #BK_MAX
+	bcc !+
+	ldx #0
+!:
+	stx bk_next
+new:
+	lda #1
+	sta bk_on,x
+	lda bh_row
+	sta bk_row,x
+	lda bh_col
+	sta bk_col,x
+	lda #0
+	sta bk_hits,x
+found:
+	lda bk_hits,x
+	clc
+	adc dmg
+	sta bk_hits,x
+	ldy bh_type
+	cmp tt_hp,y
+	bcs kill
+	lda #SFX_CLINK
+	jmp sfx_play
+kill:
+	lda #0
+	sta bk_on,x
+	ldx bq_n                        // the wreck next frame
+	cpx #4
+	bcs !+
+	lda bh_row
+	sta bq_row,x
+	lda bh_col
+	sta bq_col,x
+	lda bh_type
+	sta bq_type,x
+	inc bq_n
+!:
+	ldy bh_type
+	lda tt_points,y
+	jsr add_score
+	lda #SFX_EXPLODE
+	jsr sfx_play
+	lda #MODEL_CORE                 // the explosion
+	jsr model_alloc
+	cmp #$ff
+	beq out
+	tay
+	lda bh_col
+	asl
+	asl
+	asl
+	clc
+	adc #24-4
+	sta sprite_pos_x_lo,y
+	lda bh_row
+	asl
+	asl
+	asl
+	clc
+	adc yfine
+	adc #50-3-2
+	sta sprite_pos_y_lo,y
+	lda #0
+	sta sprite_wp,y
+	tya
+	tax
+	lda #ANIM_DIE
+	jsr model_set_anim
+out:
+	rts
+}
+bh_t:	.byte 0
+bh_row:	.byte 0
+bh_col:	.byte 0
+bh_info:	.byte 0
+bh_type:	.byte 0

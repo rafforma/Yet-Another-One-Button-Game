@@ -13,7 +13,10 @@ PROJECT
 	          turrets: [{type, col, row, pol}] (col 0-15, row: character
 	          row from the top of the section, the turret's top left).
 	turrets:  turret types. Each: name, kind ("char": 2 x 2 characters
-	          stamped on the map, "sprite": a sprite on the map), hp,
+	          stamped on the map, "sprite": a sprite on the map, "block":
+	          a destructible tile, 2 x 2 characters that only take hits:
+	          any number of them, their characters have codes of their
+	          own), hp,
 	          fire (none, straight, aimed, fan3, fan5), rate (frames
 	          between shots), points (BCD as decimal digits, e.g. 20),
 	          sprite (TURRET or CORE, the sprite ones), intact and wreck
@@ -47,7 +50,8 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 PROJECT = os.path.join(ROOT, "levels", "project.json")
 
 # characters free for tiles: $b0-$d7 software sprites, $d8-: bullets, stars
-FREE = [c for c in range(0x40, 0xb0) if c != 0xa0]
+FREE_RANGE = range(0x40, 0xb0)
+FREE = [c for c in FREE_RANGE if c != 0xa0]
 TW, TH = 16, 32                         # a super tile in fat pixels
 SCR_SPEED = 128                         # scroll.asm: 256ths of a pixel a frame
 SCR_TAIL = 25                           # scroll.asm: empty rows after a section
@@ -103,9 +107,13 @@ def turret_cells(px):
                   for y in range(8)) for cy in range(2) for cx in range(2)]
 
 
+CHAR_KINDS = ("char", "block")           # drawn in characters on the map
+KIND_ID = {"char": 0, "sprite": 1, "block": 2}
+
+
 def turret_size(kind):
     """columns, rows of the map it covers"""
-    return (2, 2) if kind == "char" else (3, 3)
+    return (2, 2) if kind in CHAR_KINDS else (3, 3)
 
 
 DEFAULTS = {"model": "BAT", "pat": "SNAKE", "n": 6, "dt": 14, "k": 6, "pol": "LIGHT",
@@ -151,10 +159,16 @@ def tile_cells(pixels):
 
 
 def turret_chars(project):
+    """characters of the turrets and blocks: data (shared with any equal one)
+    or (("block", name, corner), data): a code of its own, so that a hit
+    knows it"""
     out = []
     for tt in project.get("turrets", []):
         if tt["kind"] == "char":
             out += turret_cells(tt["intact"]) + turret_cells(tt["wreck"])
+        elif tt["kind"] == "block":
+            out += [(("block", tt["name"], k), d) for k, d in enumerate(turret_cells(tt["intact"]))]
+            out += turret_cells(tt["wreck"])
     return out
 
 
@@ -209,28 +223,42 @@ def pack_chars(tiles, extra=()):
     for t in tiles:
         st.append([code(d) for d in tile_cells(t["pixels"])])
     for d in extra:
-        code(d)
+        if isinstance(d, tuple):                # a code of its own
+            if len(chars) >= len(FREE):
+                raise ValueError(f"too many characters ({len(FREE)} free)")
+            codes[d[0]] = FREE[len(chars)]
+            chars.append((FREE[len(chars)], d[1]))
+        else:
+            code(d)
     return chars, st, codes
 
 
 def count_chars(tiles, project=None):
     seen = {bytes(8)}
+    own = 0
     for t in tiles:
         seen.update(tile_cells(t["pixels"]))
     if project:
-        seen.update(turret_chars(project))
-    return len(seen) - 1
+        for d in turret_chars(project):
+            if isinstance(d, tuple):
+                own += 1
+            else:
+                seen.add(d)
+    return len(seen) - 1 + own
 
 
 def section_stamps(project, section):
-    """{(tile row, tile col): {cell 0-15: char data}}: the char turrets of a section"""
+    """{(tile row, tile col): {cell 0-15: char data or block key}}: the char
+    turrets and blocks of a section"""
     types = {t["name"]: t for t in project.get("turrets", [])}
     out = {}
     for tu in section.get("turrets", []):
         tt = types.get(tu["type"])
-        if not tt or tt["kind"] != "char":
+        if not tt or tt["kind"] not in CHAR_KINDS:
             continue
         for k, data in enumerate(turret_cells(tt["intact"])):
+            if tt["kind"] == "block":
+                data = ("block", tt["name"], k)
             r, c = tu["row"] + k // 2, tu["col"] + k % 2
             out.setdefault((r // 4, c // 4), {})[(r % 4) * 4 + c % 4] = data
     return out
@@ -398,7 +426,7 @@ def turrets_asm(project, codes):
 
     def table(label, vals):
         out.append(f"{label}:" + ("\t.byte " + ",".join(str(v) for v in vals) if vals else ""))
-    table("tt_kind", [0 if t["kind"] == "char" else 1 for t in types])
+    table("tt_kind", [KIND_ID[t["kind"]] for t in types])
     table("tt_model", [TURRET_SPRITES.get(t.get("sprite", "TURRET"), 10) for t in types])
     table("tt_hp", [max(1, min(255, int(t["hp"]))) for t in types])
     table("tt_fire", [TURRET_FIRE.index(t["fire"]) for t in types])
@@ -406,13 +434,22 @@ def turrets_asm(project, codes):
     table("tt_points", [f"${int(t['points']) % 100:02d}" for t in types])
     wreck = []
     for t in types:
-        wreck += [f"${codes[d]:02x}" for d in turret_cells(t["wreck"])] if t["kind"] == "char" \
+        wreck += [f"${codes[d]:02x}" for d in turret_cells(t["wreck"])] if t["kind"] in CHAR_KINDS \
             else ["$20"] * 4
     table("tt_wreck", wreck)
+    info = [255] * len(FREE_RANGE)              # codes $40-$af: block type * 4 + corner
+    for i, t in enumerate(types):
+        if t["kind"] == "block":
+            for k in range(4):
+                info[codes[("block", t["name"], k)] - FREE_RANGE[0]] = i * 4 + k
+    out.append("bk_info:        // codes $40-$af: block type * 4 + corner ($ff: no block)")
+    out += ["\t.byte " + ",".join(str(v) for v in info[i:i + 16]) for i in range(0, len(info), 16)]
     out.append("// turrets of each section: row (character rows left when its top row is")
     out.append("// read, see next_row), column, type, polarity; 0 at the end")
     for s in project["sections"]:
-        lst = sorted(s.get("turrets", []), key=lambda tu: -tu["row"])
+        kinds = {t["name"]: t["kind"] for t in types}
+        lst = sorted((tu for tu in s.get("turrets", []) if kinds.get(tu["type"]) != "block"),
+                     key=lambda tu: -tu["row"])
         out.append(f"section_tur_{s['name']}:")
         for tu in lst:                  # read bottom up: row r with r+1 rows left
             out.append(f"\t.byte {tu['row'] + 1},{tu['col']},{tix[tu['type']]},"
@@ -547,7 +584,7 @@ def render_section(project, section, theme, scale=1):
                      (x * 32, y * 32))
     for tu in section.get("turrets", []):
         tt = types.get(tu["type"])
-        if tt and tt["kind"] == "char" and tu["row"] // 4 < len(rows):
+        if tt and tt["kind"] in CHAR_KINDS and tu["row"] // 4 < len(rows):
             base = tiles[rows[tu["row"] // 4][min(3, tu["col"] // 4)]]
             im.paste(render_turret(tt["intact"], theme, base["colour"]),
                      (tu["col"] * 8, tu["row"] * 8))

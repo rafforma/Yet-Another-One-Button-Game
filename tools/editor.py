@@ -660,6 +660,7 @@ class TilesTab(ttk.Frame):
 
 
 # =========================================================================
+KIND_LABELS = {"char": "caratteri", "sprite": "sprite", "block": "blocco"}
 FIRE_LABELS = {"none": "non spara", "straight": "dritto", "aimed": "mirato",
                "fan3": "ventaglio da 3", "fan5": "ventaglio da 5"}
 
@@ -682,6 +683,7 @@ class TurretsTab(ttk.Frame):
         self.lb.bind("<<ListboxSelect>>", self.on_select)
         for txt, cmd in (("Nuova a caratteri", lambda: self.new("char")),
                          ("Nuova sprite", lambda: self.new("sprite")),
+                         ("Nuovo blocco distruttibile", lambda: self.new("block")),
                          ("Duplica", self.dup), ("Rinomina", self.rename),
                          ("Elimina", self.delete)):
             ttk.Button(left, text=txt, command=cmd).pack(fill="x")
@@ -743,7 +745,7 @@ class TurretsTab(ttk.Frame):
         self.sel = max(0, min(self.sel, len(self.types()) - 1))
         self.lb.delete(0, "end")
         for t in self.types():
-            self.lb.insert("end", f"{t['name']}   ({'caratteri' if t['kind'] == 'char' else 'sprite'})")
+            self.lb.insert("end", f"{t['name']}   ({KIND_LABELS[t['kind']]})")
         if self.types():
             self.lb.selection_set(self.sel)
         self.refresh()
@@ -761,7 +763,7 @@ class TurretsTab(ttk.Frame):
         self.build_form()
         if not t:
             return
-        if t["kind"] == "char":
+        if t["kind"] in ld.CHAR_KINDS:
             self.draw_frame.pack(anchor="w")
             pal = ld.tile_palette(self.ed.theme.get(), 1)
             for key, cv in self.cvs.items():
@@ -792,17 +794,19 @@ class TurretsTab(ttk.Frame):
         if not t:
             ttk.Label(self.form, text="Nessuna torretta: creane una.").grid(row=0, column=0)
             return
-        rows = [("tipo", "kind", ["char", "sprite"]), ("vita (colpi)", "hp", None),
-                ("sparo", "fire", list(FIRE_LABELS)), ("ogni (frame)", "rate", None),
-                ("punti", "points", None)]
+        rows = [("tipo", "kind", list(KIND_LABELS)), ("vita (colpi)", "hp", None)]
+        if t["kind"] != "block":
+            rows += [("sparo", "fire", list(FIRE_LABELS)), ("ogni (frame)", "rate", None)]
+        rows.append(("punti", "points", None))
         if t["kind"] == "sprite":
             rows.append(("disegno", "sprite", list(ld.TURRET_SPRITES)))
         for r, (label, key, choices) in enumerate(rows):
             ttk.Label(self.form, text=label).grid(row=r, column=0, sticky="w", pady=1)
             if choices:
+                lab = KIND_LABELS if key == "kind" else FIRE_LABELS
                 cb = ttk.Combobox(self.form, state="readonly", width=16,
-                                  values=[FIRE_LABELS.get(c, c) for c in choices])
-                cb.set(FIRE_LABELS.get(t[key], t[key]))
+                                  values=[lab.get(c, c) for c in choices])
+                cb.set(lab.get(t[key], t[key]))
                 cb.bind("<<ComboboxSelected>>",
                         lambda e, k=key, cb=cb, ch=choices: self.set(k, ch[cb.current()]))
                 cb.grid(row=r, column=1, sticky="we")
@@ -816,8 +820,11 @@ class TurretsTab(ttk.Frame):
                 sp.grid(row=r, column=1, sticky="we")
         used = [s["name"] for s in self.ed.project["sections"]
                 if any(tu["type"] == t["name"] for tu in s.get("turrets", []))]
+        note = ("Un pezzo di mappa che si rompe: non spara, non ha colore. "
+                "Se ne possono mettere quanti vuoi; i suoi 4 caratteri sono solo suoi.\n"
+                if t["kind"] == "block" else "Il colore opposto al tuo raddoppia il danno.\n")
         ttk.Label(self.form, foreground="#555", wraplength=240, justify="left",
-                  text=f"Il colore opposto al tuo raddoppia il danno.\n"
+                  text=note +
                        f"Usata in: {', '.join(used) or 'nessuna sezione'}").grid(
             row=len(rows), column=0, columnspan=2, sticky="w", pady=8)
 
@@ -842,7 +849,7 @@ class TurretsTab(ttk.Frame):
 
     def paint(self, e, key, v):
         t = self.tt()
-        if not t or t["kind"] != "char":
+        if not t or t["kind"] not in ld.CHAR_KINDS:
             return
         x, y = e.x // self.CW, e.y // self.CH
         if not (0 <= x < 8 and 0 <= y < 16) or t[key][y][x] == str(v):
@@ -1058,7 +1065,7 @@ class SectionsTab(ttk.Frame):
     def turret_img(self, tt, pol, colour):
         key = (tt["name"], pol, colour, self.ed.theme.get(), json.dumps(tt))
         if key not in self.imgs:
-            if tt["kind"] == "char":
+            if tt["kind"] in ld.CHAR_KINDS:
                 im = ld.render_turret(tt["intact"], self.ed.theme.get(), colour, self.SC)
             else:
                 im = sprite_image(ld.TURRET_SPRITES[tt["sprite"]], pol, self.ed.theme.get(),
@@ -1118,8 +1125,10 @@ class SectionsTab(ttk.Frame):
             self.pal.create_image(x, y, image=img, anchor="nw")
             fire = FIRE_LABELS[t["fire"]]
             self.pal.create_text(x + 60, y + 4, anchor="nw", fill="white",
-                                 text=f"{t['name']}  ({'caratteri' if t['kind'] == 'char' else 'sprite'})\n"
-                                      f"vita {t['hp']}, {fire}, {t['points']} punti")
+                                 text=f"{t['name']}  ({KIND_LABELS[t['kind']]})\n"
+                                      f"vita {t['hp']}, "
+                                      + (f"{fire}, " if t["kind"] != "block" else "")
+                                      + f"{t['points']} punti")
             if t["name"] == self.tur_brush:
                 self.pal.create_rectangle(x - 3, y - 3, x + 260, y + 50, outline="#ff8000",
                                           width=2)

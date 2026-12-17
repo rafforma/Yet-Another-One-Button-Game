@@ -573,6 +573,9 @@ hit_loop:
 
 draw:
 	jsr turret_hit                  // the map's char turrets
+	bcs !+
+	jsr block_hit                   // its destructible blocks
+!:
 	ldx bu_i
 	bcc plain
 	lda #0
