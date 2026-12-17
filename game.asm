@@ -492,8 +492,7 @@ redraw:
 	sta $d015
 	lda tm+BG
 	sta $d020
-	jsr clearscreen
-	jsr bg_init
+	jsr clearscreen                 // (no backdrop on the title)
 	jsr draw_walls
 	print(title_txt)
 	showHi(0,bank+$0400+22*40+22)

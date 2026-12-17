@@ -112,8 +112,23 @@ hi_base:	.byte 0
 hi_dest:	.byte 0
 
 // clear the playfield between the walls (keeps walls and HUD)
-clear_field: {
-	jmp bg_init                     // the backdrop, its colour RAM
+clear_field: {                          // (no backdrop: text screens)
+	ldx #24
+!:
+	lda scr_lo,x
+	sta zp_scr
+	lda scr_hi,x
+	sta zp_scr+1
+	ldy #COL_RIGHT
+	lda #32
+!loop:
+	sta (zp_scr),y
+	dey
+	cpy #COL_LEFT
+	bcs !loop-
+	dex
+	bpl !-
+	rts
 }
 
 // 4 BCD digits (A = high byte, X = low byte) at (zp_scr),Y, colour pc
