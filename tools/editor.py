@@ -295,8 +295,12 @@ class TilesTab(ttk.Frame):
         ttk.Label(right, text="Disegna su").pack(anchor="w", pady=(8, 0))
         ttk.Radiobutton(right, text="pixel", variable=self.layer, value="px",
                         command=self.refresh).pack(anchor="w")
-        ttk.Radiobutton(right, text="trasparenze (sfondo lontano)", variable=self.layer,
+        ttk.Radiobutton(right, text="trasparenze (solo sul nero)", variable=self.layer,
                         value="holes", command=self.refresh).pack(anchor="w")
+        lf = ttk.Frame(right)
+        lf.pack(anchor="w")
+        tk.Label(lf, width=3, bg=HOLE, relief="ridge").pack(side="left")
+        ttk.Label(lf, text=" = si vede lo sfondo lontano").pack(side="left")
         hf = ttk.Frame(right)
         hf.pack(fill="x")
         ttk.Button(hf, text="Tutto il nero", command=lambda: self.all_holes(True)).pack(
@@ -476,9 +480,9 @@ class TilesTab(ttk.Frame):
                 see = v == "0" and ld.see_through(t, x, y)
                 self.cv.create_rectangle(x * self.CW, y * self.CH, (x + 1) * self.CW,
                                          (y + 1) * self.CH,
-                                         fill="#1e3a48" if see and (on or self.sel == 0) else
-                                         "#101c24" if see else hexrgb(pal[int(v)]),
-                                         outline="#4a90b0" if see and on else
+                                         fill=HOLE if see and (on or self.sel == 0) else
+                                         HOLE_DIM if see else hexrgb(pal[int(v)]),
+                                         outline="#ffffff" if see and on else
                                          "#303030" if v == "0" else "")
         for x in range(1, 4):                       # the character grid
             self.cv.create_line(x * 4 * self.CW, 0, x * 4 * self.CW, ld.TH * self.CH,
@@ -531,7 +535,15 @@ class TilesTab(ttk.Frame):
             self.pos.config(text=f"x {x}  y {y}   carattere {x // 4},{y // 8}")
 
     def set_pixels(self, pixels):
-        self.tile()["pixels"] = pixels
+        t = self.tile()
+        t["pixels"] = pixels
+        if t.get("holes"):                      # a pixel no longer black: no hole
+            h = ["".join("1" if c == "1" and v == "0" else "0" for c, v in zip(hr, pr))
+                 for hr, pr in zip(t["holes"], pixels)]
+            if any("1" in r for r in h):
+                t["holes"] = h
+            else:
+                t.pop("holes")
         self.ed.changed(tiles=True)
         self.refresh()
 
@@ -593,14 +605,17 @@ class TilesTab(ttk.Frame):
                 hl[b][a] = v
                 todo += [(a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)]
         elif tool == "line_h":
-            hl[y] = [v] * ld.TW
+            hl[y] = [v if px[y][a] == "0" else hl[y][a] for a in range(ld.TW)]
         elif tool == "line_v":
-            for r in hl:
-                r[x] = v
+            for b, r in enumerate(hl):
+                if px[b][x] == "0":
+                    r[x] = v
         else:
-            if hl[y][x] == v:
+            if hl[y][x] == v or px[y][x] != "0":    # black only: the others stay
                 return
             hl[y][x] = v
+        if ["".join(r) for r in hl] == list(t.get("holes") or ld.blank_holes()):
+            return
         if not self.stroke:
             self.ed.push_undo()
             self.stroke = True
@@ -750,6 +765,10 @@ class TilesTab(ttk.Frame):
 KIND_LABELS = {"char": "caratteri", "sprite": "sprite", "block": "blocco"}
 FIRE_LABELS = {"none": "non spara", "straight": "dritto", "aimed": "mirato",
                "fan3": "ventaglio da 3", "fan5": "ventaglio da 5"}
+
+
+HOLE = "#ff00c8"                        # the transparency layer: no C64 colour
+HOLE_DIM = "#4a0038"                    # (dim while drawing the pixels)
 
 
 class TurretsTab(ttk.Frame):
