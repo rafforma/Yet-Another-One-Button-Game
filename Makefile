@@ -1,6 +1,7 @@
 # Build: make            -> build/yaobg.prg
 #        make run        -> build and start in VICE
 #        make run release -> start the latest release in VICE (no new release)
+#        make editor     -> level editor (levels/project.json)
 #        make cover      -> media/cover.png (320x200 space scene + title, needs VICE chargen ROM)
 #        make release    -> exomizer-packed build/release/yaobg-X.Y.Z.prg with the
 #                           version from VERSION, then VERSION goes to X.Y.Z+1
@@ -15,7 +16,7 @@ EXO     ?= exomizer
 SRC  = game.asm
 PRG  = yaobg.prg
 VER := $(shell cat VERSION)
-DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin tiles.asm
+DEPS = VERSION $(wildcard *.asm) $(wildcard *.bin) sprites_hires.bin tiles.asm level_data.asm
 OUT  = build
 
 all: $(OUT)/$(PRG)
@@ -27,8 +28,12 @@ $(OUT)/$(PRG): $(DEPS)
 sprites_hires.bin hud_font.asm: tools/make_sprites.py
 	python3 tools/make_sprites.py --preview
 
-tiles.asm: tools/make_tiles.py
-	python3 tools/make_tiles.py --preview
+# the levels, made with the editor (make editor)
+tiles.asm level_data.asm &: levels/project.json tools/leveldata.py
+	python3 tools/leveldata.py --preview
+
+editor:
+	python3 tools/editor.py
 
 # "make run release" starts the latest release without making a new one
 RUN_RELEASE := $(and $(filter run,$(MAKECMDGOALS)),$(filter release,$(MAKECMDGOALS)))
@@ -62,4 +67,4 @@ endif
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all run cover release clean
+.PHONY: all run cover release clean editor

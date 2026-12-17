@@ -1,6 +1,6 @@
 /*
 	SCROLLING PLAYFIELD: the screen scrolls down (fine scroll in $d011)
-	only while a map section (tools/make_tiles.py: super tiles of 4 x 4
+	only while a map section (levels/project.json, tools/editor.py: super tiles of 4 x 4
 	characters) has to come into view; then it goes on until the section
 	has left the screen and stops, aligned to the characters.
 

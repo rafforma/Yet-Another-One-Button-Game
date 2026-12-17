@@ -11,9 +11,11 @@
 > sprites). The playfield scrolls (`scroll.asm`: fine scroll in $d011, the
 > coarse move unrolled at $b000/$c000) only while a map section has to come
 > into view, then stops aligned. Sections are built from 4x4-character super
-> tiles (`tools/make_tiles.py`, hand-made test data for now: an editor will
-> follow); timeline event `p_section(L, t, n)`. Stars are fixed cells with
-> animated characters and scroll with the playfield.
+> tiles. Tiles, map sections and the level timelines live in
+> `levels/project.json`: edit them with `make editor` (`tools/editor.py`;
+> Ctrl+S saves and writes `tiles.asm` / `level_data.asm`, F5 runs the
+> current level in VICE with the test flag `:startlevel=N`). Stars are fixed
+> and scroll with the playfield.
 
 # Yet Another One Button Game
 Single button shooter for the mythic Commodore 64.

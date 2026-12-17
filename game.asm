@@ -584,9 +584,12 @@ game_reset: {
 	lda #3
 	sta lives
 	lda #0
+	sta boss_count
+	.if (cmdLineVars.containsKey("startlevel")) {   // test flag: start at level N (the editor)
+		lda #cmdLineVars.get("startlevel").asNumber()-1
+	}
 	sta level_idx
 	sta level_n
-	sta boss_count
 	lda #7
 	sta coin_ctr
 	lda #3
