@@ -10,7 +10,7 @@ PROJECT
 	          0 background, 1 $d022 dark, 2 $d023 structure, 3 accent),
 	          holes (optional, the transparency layer: 32 strings of 16
 	          "0"/"1"; the backdrop shows where a pixel is 0 under a 1.
-	          Without it only blank characters show the backdrop).
+	          Without it the tile is solid; 'empty' shows it everywhere).
 	sections: map sections, scrolled into view by a "section" event.
 	          Each: name, rows (top to bottom, 4 tile names each),
 	          turrets: [{type, col, row, pol}] (col 0-15, row: character
@@ -110,18 +110,19 @@ def new_turret(name, kind="char"):
 EMPTY_KEY = bytes(8) + bytes([255] * 8)  # a blank character: the backdrop's own
 
 
-def cell_key(px, cy, cx, holes=None):
+def cell_key(px, cy, cx, holes=None, blank_shows=False):
     """a character of a drawing: its 8 bytes, then 8 of holes: the bit pairs
     where the backdrop shows, pen 0 under the transparency layer (holes:
-    rows of "0" / "1" like the pixels; none: no holes). A blank character
-    is always the backdrop's own (EMPTY_KEY)."""
+    rows of "0" / "1" like the pixels; none: no holes). All holes: the
+    backdrop's own (EMPTY_KEY, no merging); blank_shows: a blank character
+    is that too, whatever the layer (the turrets: they have none)."""
     data, mask = [], []
     for y in range(8):
         row = px[cy * 8 + y][cx * 4:cx * 4 + 4]
         lay = holes[cy * 8 + y][cx * 4:cx * 4 + 4] if holes else "0000"
         data.append(sum(int(v) << (6 - 2 * x) for x, v in enumerate(row)))
         mask.append(sum(3 << (6 - 2 * x) for x, v in enumerate(row) if v == "0" and lay[x] == "1"))
-    if not any(data):
+    if not any(data) and (blank_shows or all(m == 255 for m in mask)):
         return EMPTY_KEY
     return bytes(data + mask)
 
@@ -131,21 +132,17 @@ def blank_holes():
 
 
 def see_through(tile, x, y):
-    """does the backdrop show at this pixel of a tile (its layer, or a blank
-    character, or the 'empty' tile)"""
-    px = tile["pixels"]
-    if px[y][x] != "0":
+    """does the backdrop show at this pixel of a tile (its layer; the
+    'empty' tile everywhere)"""
+    if tile["pixels"][y][x] != "0":
         return False
-    if tile["name"] == "empty" or tile.get("holes") and tile["holes"][y][x] == "1":
-        return True
-    cx, cy = x // 4 * 4, y // 8 * 8
-    return not any(v != "0" for r in px[cy:cy + 8] for v in r[cx:cx + 4])
+    return tile["name"] == "empty" or bool(tile.get("holes")) and tile["holes"][y][x] == "1"
 
 
 def turret_cells(px):
     """the 4 characters of a char turret: top left, top right, bottom left,
     bottom right (cell_key)"""
-    return [cell_key(px, cy, cx) for cy in range(2) for cx in range(2)]
+    return [cell_key(px, cy, cx, blank_shows=True) for cy in range(2) for cx in range(2)]
 
 
 CHAR_KINDS = ("char", "block")           # drawn in characters on the map
@@ -195,6 +192,8 @@ def tile_cells(pixels, holes=None):
 
 
 def tile_keys(tile):
+    if tile["name"] == "empty":                 # the space between sections
+        return [EMPTY_KEY] * 16
     return tile_cells(tile["pixels"], tile.get("holes"))
 
 

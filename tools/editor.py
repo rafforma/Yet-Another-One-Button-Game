@@ -355,8 +355,8 @@ class TilesTab(ttk.Frame):
         sp.bind("<FocusOut>", self.set_bspeed)
         ttk.Label(sf, text="(la mappa: 128)").pack(side="left")
         ttk.Label(far, foreground="#555", wraplength=230, justify="left", text=(
-            "Un carattere ripetuto in ogni cella vuota (anche i caratteri vuoti dei "
-            "tile e delle torrette) e visto attraverso il nero dei tile dove il loro "
+            "Un carattere ripetuto nel tile 'empty' (e nei caratteri vuoti delle "
+            "torrette) e visto attraverso il nero degli altri tile dove il loro "
             "layer 'trasparenze' lo dice: il gioco li fonde a ogni passo. Scorre sempre, anche quando la mappa è ferma: se è più lento "
             "della mappa sembra lontano. Velocità in 256esimi di pixel per frame. "
             "Penna come per i tile (1 blu, 2 azzurro, 3 il colore del tile "
