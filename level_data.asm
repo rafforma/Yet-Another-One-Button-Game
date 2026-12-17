@@ -9,10 +9,10 @@ level_1_data: {
 	} else .if (shortlevel) {
 		p_section(L, 30, SECTION_TOWER)
 	} else {
-		p_section(L, 30, SECTION_TOWER)
+		p_section(L, 90, SECTION_PIATTAFORMA)
 		h_snake(L, 100, MODEL_BAT, WAVE_SNAKE, 6, 14, 5, LIGHT)
+		p_section(L, 210, SECTION_TOWER_2)
 		h_snake(L, 300, MODEL_BAT, WAVE_SNAKE, 6, 14, 8, DARK)
-		p_section(L, 415, SECTION_BLOCCO)
 		h_row(L, 500, MODEL_SKULL, WAVE_RIPPLE, List().add(2,5,8,11), 1, LIGHT)
 		h_row(L, 580, MODEL_SKULL, WAVE_RIPPLE, List().add(3,6,9,12), 1, DARK)
 		h_snake(L, 750, MODEL_BAT, WAVE_LOOP, 5, 20, 5, DARK)
@@ -21,8 +21,6 @@ level_1_data: {
 		h_snake(L, 1070, MODEL_BAT, WAVE_WIDE, 8, 12, 6.5, DARK)
 		h_snake(L, 1360, MODEL_SKULL, WAVE_DIVE, 6, 10, 6.5, LIGHT)
 		p_rain2(L, 1540, MODEL_SKULL, 10, 30)
-		p_section(L, 2060, SECTION_TOWER)
-		p_section(L, 2440, SECTION_BLOCCO)
 	}
 	emitLevel(L)
 }
