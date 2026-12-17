@@ -305,22 +305,19 @@ next:
 		dex
 	}
 	bpl !-
-	ldx #3                          // the four glyphs: empty, dot on row 0
-!:
-	lda #0
-	sta st_dot,x
-	dex
-	bpl !-
-	ldy #4*8-1
-	lda #0
+	ldy #4*8-1                      // the four glyphs: one dot each, at
+	lda #0                          // its own height, standing still
 !:
 	sta CHARSET+CH_STAR*8,y
 	dey
 	bpl !-
-	.for (var k=0;k<4;k++) {
-		lda st_glyph+k
-		sta CHARSET+(CH_STAR+k)*8
-	}
+	ldx #3
+!:
+	ldy st_pos,x
+	lda st_glyph,x
+	sta CHARSET+CH_STAR*8,y
+	dex
+	bpl !-
 	ldx #24                         // all on screen now
 !:
 	stx st_rep
@@ -332,34 +329,6 @@ next:
 }
 
 stars_update: {
-	inc st_t
-	ldx #3
-glyph:
-	lda st_t                        // row of the dot: t/2 (slow) or t
-	cpx #2
-	bcs !+
-	lsr
-!:
-	clc
-	adc st_ofs,x
-	and #7
-	cmp st_dot,x
-	beq next
-	pha
-	lda st_base,x                   // old row off, new row on
-	ora st_dot,x
-	tay
-	lda #0
-	sta CHARSET+CH_STAR*8,y
-	pla
-	sta st_dot,x
-	ora st_base,x
-	tay
-	lda st_glyph,x
-	sta CHARSET+CH_STAR*8,y
-next:
-	dex
-	bpl glyph
 	ldx st_rep                      // one row a frame: the star back
 	dex
 	bpl !+
@@ -393,14 +362,11 @@ star_put: {
 	sta (zp_scr),y
 	rts
 }
-st_t:	.byte 0
 st_rep:	.byte 0
-st_dot:	.fill 4, 0                     // row of the dot of each glyph
-st_ofs:	.byte 0, 4, 0, 4               // the two of a pair half a char apart
-// multicolour dots: slow stars in $d023, fast ones in the cell's colour
-// (white where it is empty)
-st_glyph:	.byte %00001000, %00001000, %00001100, %00001100
-st_base:	.byte 0, 8, 16, 24             // glyph * 8
+// fixed stars, multicolour dots: bright ones in the cell's colour (white
+// where it is empty), dim ones in $d023
+st_glyph:	.byte %00001100, %00001100, %00001000, %00001000
+st_pos:	.byte 0*8+1, 1*8+5, 2*8+3, 3*8+6     // glyph * 8 + row of the dot
 star_at:	.fill 25, $ff
 star_kind:	.fill 25, 0
 
