@@ -176,24 +176,16 @@ def turret_chars(project):
 
 
 CH_BG = 0xE0                            # chars.asm: the backdrop, CH_BG .. CH_BG+3
-BG_W, BG_H = 8, 16                      # its size in fat pixels: 2 x 2 characters
-DEFAULT_BACKDROP = {"pixels": [         # a panel: pyramid top, lines down to its corners
-    "00000000",
-    "11111110",
-    "11111110",
-    "10111010",
-    "10111010",
-    "10010010",
-    "10010010",
-    "10010010",
-    "10101010",
-    "10101010",
-    "11000110",
-    "11000110",
-    "10000010",
-    "10000010",
-    "00000000",
-    "00000000"], "speed": 64}
+BG_W, BG_H = 4, 8                       # the backdrop: one character, fat pixels
+DEFAULT_BACKDROP = {"pixels": [         # dashes, light on top: lit on the left
+    "2000",                             # column only, so that merging it into the
+    "1000",                             # holes of the tiles stays cheap
+    "0000",
+    "0000",
+    "0000",
+    "0000",
+    "0000",
+    "0000"], "speed": 64}
 
 
 def backdrop(project):
@@ -204,11 +196,63 @@ def backdrop(project):
 
 def backdrop_copies(pixels):
     """32 lists of 16: byte j (character j // 8: top left, top right, bottom
-    left, bottom right; its row j % 8) of copy k = shifted down k pixels"""
+    left, bottom right; its row j % 8) of copy k = shifted down k pixels.
+    The engine has 2 x 2 characters; the one character is repeated."""
+    if len(pixels) == BG_H and len(pixels[0]) == BG_W:
+        pixels = [r * 2 for r in pixels] * 2
     def byte(row, c):
         return sum(int(v) << (6 - 2 * i) for i, v in enumerate(row[c * 4:c * 4 + 4]))
     return [[byte(pixels[(8 * (j // 16) + j % 8 - k) % 16], (j // 8) % 2) for k in range(16)]
             for j in range(32)]
+
+
+def backdrop_union(project):
+    """the pixels any phase of the backdrop may light (a byte mask)"""
+    m = 0
+    for r in backdrop(project)["pixels"]:
+        for i, v in enumerate(r):
+            if v != "0":
+                m |= 3 << (6 - 2 * i)
+    return m
+
+
+def transparent_mask(b):
+    """the bit pairs of a character byte that are background (00)"""
+    return sum(3 << (2 * k) for k in range(4) if (b >> (2 * k)) & 3 == 0)
+
+
+MERGE_BUF = 2048                        # chars.asm: room for bg_gen's code ($a800)
+MERGE_CYCLES = 2200                     # the most bg_merge may take in a frame (IRQ1)
+
+
+def merge_plan(chars, pixels):
+    """what bg_gen (chars.asm) makes for these characters: (bytes of code,
+    the most cycles bg_merge takes in a frame). Row by row: for every byte
+    with a hole where the backdrop may light, lda backdrop row / and #mask /
+    tax when the mask changes, then stx (a byte all holes) or txa / ora #byte
+    / sta; rts. A row runs only when its backdrop row changes."""
+    union = 0
+    for r in pixels:
+        for i, v in enumerate(r):
+            if v != "0":
+                union |= 3 << (6 - 2 * i)
+    size, cost = 0, []
+    for j in range(8):
+        last, sz, cy = None, 1, 6 + 6 + 5 + 30
+        for _, d in chars:
+            m = transparent_mask(d[j]) & union
+            if not m:
+                continue
+            if m != last:
+                last, sz, cy = m, sz + 6, cy + 8
+            sz, cy = (sz + 3, cy + 4) if d[j] == 0 else (sz + 6, cy + 8)
+        size += sz
+        cost.append(cy)
+
+    def row(k, j):                              # backdrop row j at phase k, masked
+        return sum(int(v) << (6 - 2 * i) for i, v in enumerate(pixels[(j - k) % 8])) & union
+    worst = max(sum(cost[j] for j in range(8) if row(k, j) != row(k + 1, j)) for k in range(8))
+    return size, worst + 8 * 15
 
 
 def pack_chars(tiles, extra=()):
@@ -287,6 +331,14 @@ def check(project):
     for n, (name, c) in enumerate(char_counts(project), 1):
         if c is None:
             errs.append(f"level {n}: too many characters ({len(FREE)} free)")
+    if not errs:
+        for n, m in enumerate(merge_counts(project), 1):
+            if m and m[0] > MERGE_BUF:
+                errs.append(f"level {n}: the backdrop through the holes needs {m[0]} bytes of "
+                            f"code (at most {MERGE_BUF}): fewer holes, or a backdrop on fewer columns")
+            elif m and m[1] > MERGE_CYCLES:
+                errs.append(f"level {n}: the backdrop through the holes takes {m[1]} cycles "
+                            f"(at most {MERGE_CYCLES}): lit pixels on fewer rows or columns")
     tnames = [t["name"] for t in project.get("turrets", [])]
     if len(set(tnames)) != len(tnames):
         errs.append("two turret types with the same name")
@@ -430,6 +482,19 @@ def char_counts(project):
     return out
 
 
+def merge_counts(project):
+    """for every level: merge_plan (None: no charset)"""
+    supers, sec_rows = super_tiles(project)
+    px = backdrop(project)["pixels"]
+    out = []
+    for lv in project["levels"]:
+        try:
+            out.append(merge_plan(level_charset(project, lv, supers, sec_rows)[0], px))
+        except ValueError:
+            out.append(None)
+    return out
+
+
 LEVEL_DATA_FAR = 0x1000                 # bytes of level data at $9000 (the rest: inline)
 
 
@@ -466,6 +531,7 @@ def tiles_asm(project):
     # every level: what level_load copies (src, dst, length), its data
     blobs = {}                                  # bytes -> label: levels that share it
     lv_records = []
+    lv_ncodes = []
     for n, lv in enumerate(project["levels"], 1):
         try:
             chars, st, codes = level_charset(project, lv, supers, sec_rows)
@@ -476,6 +542,7 @@ def tiles_asm(project):
             while 0x40 + len(cs) // 8 < code:
                 cs += bytes([0xff] * 8)         # (only $a0: the reversed space)
             cs += data
+        lv_ncodes.append(len(cs) // 8)
         wreck = bytearray()
         for t in types:
             wreck += bytes(codes.get(d, CH_BG) for d in turret_cells(t["wreck"])) \
@@ -511,6 +578,8 @@ def tiles_asm(project):
             out.append(f"\t.word {src}, {dst}, {ln}")
         out.append("\t.word 0")
     n = len(lv_records)
+    out.append("level_ncodes:\t.byte " + ",".join(str(c) for c in lv_ncodes) +
+               "   // codes $40.. of each level (bg_gen merges them)")
     out.append("level_load_lo:\t.byte " + ",".join(f"<level_{i}_load" for i in range(1, n + 1)))
     out.append("level_load_hi:\t.byte " + ",".join(f">level_{i}_load" for i in range(1, n + 1)))
     far, near, used = [], [], 0                 # the data: at $9000 while it fits
@@ -528,6 +597,7 @@ def tiles_asm(project):
 
     b = backdrop(project)
     out.append(f".var BG_SPEED = {int(b['speed'])}      // backdrop: 256ths of a pixel a frame")
+    out.append(f".var BG_UNION = ${backdrop_union(project):02x}      // the pixels it may light")
     out.append("bg_copies:      // byte j of the 4 characters: its 16 copies (shifted down 0..15)")
     out += ["\t.byte " + ",".join(f"${v:02x}" for v in col) for col in backdrop_copies(b["pixels"])]
     return ("\n".join(out) + "\n", "\n".join(far) + "\n",
@@ -645,32 +715,34 @@ def tile_palette(theme, colour):
 
 
 def render_tile(tile, theme, scale=1, back=None):
-    """back: backdrop pixels, drawn in the blank characters (as the game does)"""
+    """back: backdrop pixels, seen through every hole (pen 0), as the game
+    merges them (bg_gen)"""
     from PIL import Image
     pal = tile_palette(theme, tile["colour"])
     im = Image.new("RGB", (TW * 2, TH))
     px = im.load()
     rows = tile["pixels"]
-    blank = {(cy, cx) for cy in range(4) for cx in range(4)
-             if not any(int(c) for r in rows[cy * 8:cy * 8 + 8] for c in r[cx * 4:cx * 4 + 4])}
     for y, row in enumerate(rows):
         for x, v in enumerate(row):
-            if back and (y // 8, x // 4) in blank:
-                v = back[y % BG_H][x % BG_W]
+            if back and v == "0":                # the backdrop through the holes
+                v = back[y % len(back)][x % len(back[0])]
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
         im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)
     return im
 
 
-def render_turret(pixels, theme, colour, scale=1):
-    """a char turret (16 x 16 pixels), its accents in the tile's colour"""
+def render_turret(pixels, theme, colour, scale=1, back=None):
+    """a char turret (16 x 16 pixels), its accents in the tile's colour;
+    back: the backdrop through its holes"""
     from PIL import Image
     pal = tile_palette(theme, colour)
     im = Image.new("RGB", (16, 16))
     px = im.load()
     for y, row in enumerate(pixels):
         for x, v in enumerate(row):
+            if back and v == "0":
+                v = back[y % len(back)][x % len(back[0])]
             px[x * 2, y] = px[x * 2 + 1, y] = pal[int(v)]
     if scale != 1:
         im = im.resize((16 * scale, 16 * scale), Image.NEAREST)
@@ -692,7 +764,8 @@ def render_section(project, section, theme, scale=1):
         tt = types.get(tu["type"])
         if tt and tt["kind"] in CHAR_KINDS and tu["row"] // 4 < len(rows):
             base = tiles[rows[tu["row"] // 4][min(3, tu["col"] // 4)]]
-            im.paste(render_turret(tt["intact"], theme, base["colour"]),
+            im.paste(render_turret(tt["intact"], theme, base["colour"],
+                                   back=backdrop(project)["pixels"]),
                      (tu["col"] * 8, tu["row"] * 8))
     if scale != 1:
         im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)

@@ -130,6 +130,10 @@ class Editor(tk.Tk):
             txt = (f"caratteri: livello {i + 1} " +
                    (f"oltre {len(ld.FREE)}" if bad else f"{counts[i]}/{len(ld.FREE)}") +
                    " (il più pieno; ogni livello ha i suoi)")
+            use = [max(m[0] / ld.MERGE_BUF, m[1] / ld.MERGE_CYCLES)
+                   for m in ld.merge_counts(self.project) if m]
+            if use:
+                txt += f"   sfondo nei buchi: {round(100 * max(use))}%"
         if errs:
             txt += "   ⚠ " + errs[0]
         if self.dirty():
@@ -335,11 +339,14 @@ class TilesTab(ttk.Frame):
         sp.bind("<FocusOut>", self.set_bspeed)
         ttk.Label(sf, text="(la mappa: 128)").pack(side="left")
         ttk.Label(far, foreground="#555", wraplength=230, justify="left", text=(
-            "2 × 2 caratteri ripetuti in ogni cella vuota, anche in quelle vuote dei tile. "
-            "Scorre sempre, anche quando la mappa è ferma: se è più lento della "
-            "mappa sembra lontano. Velocità in 256esimi di pixel per frame. "
+            "Un carattere ripetuto in ogni cella vuota, e visto attraverso i buchi "
+            "(penna 0) di tutti i tile, torrette e blocchi: il gioco li fonde a ogni "
+            "passo. Scorre sempre, anche quando la mappa è ferma: se è più lento "
+            "della mappa sembra lontano. Velocità in 256esimi di pixel per frame. "
             "Penna come per i tile (1 blu, 2 azzurro, 3 il colore del tile "
             "'empty', o del tile in cui si trova).\n"
+            "Fondere costa: tieni i pixel accesi nella colonna di sinistra e su "
+            "poche righe; se è troppo, la barra in alto lo dice.\n"
             "A destra: lo sfondo e, in bianco, una riga della mappa che scorre.")).pack(anchor="w")
         self.bphase = 0.0
         self.mphase = 0.0
@@ -348,7 +355,7 @@ class TilesTab(ttk.Frame):
             self.ed.bind(k, lambda e, k=k: self.key_pen(e, int(k)))
         self.reload()
 
-    BW, BH = 20, 10                             # a fat pixel of the backdrop
+    BW, BH = 30, 15                             # a fat pixel of the backdrop
 
     def back(self):
         return ld.backdrop(self.ed.project)
@@ -393,10 +400,6 @@ class TilesTab(ttk.Frame):
                 self.bcv.create_rectangle(x * self.BW, y * self.BH, (x + 1) * self.BW,
                                           (y + 1) * self.BH, fill=hexrgb(pal[int(v)]),
                                           outline="#303030" if v == "0" else "")
-        for x in range(1, 2):                       # the characters
-            self.bcv.create_line(x * 4 * self.BW, 0, x * 4 * self.BW, ld.BG_H * self.BH,
-                                 fill="#ff8000")
-        self.bcv.create_line(0, 8 * self.BH, ld.BG_W * self.BW, 8 * self.BH, fill="#ff8000")
         im = Image.new("RGB", (48, 96 + ld.BG_H))       # 3 panels wide, 6 tall, one more
         px = im.load()
         for y in range(im.height):

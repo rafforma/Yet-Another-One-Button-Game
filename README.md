@@ -16,9 +16,12 @@
 > `levels/project.json`: edit them with `make editor` (`tools/editor.py`;
 > Ctrl+S saves and writes `tiles.asm` / `level_data.asm`, F5 runs the
 > current level in VICE with the test flag `:startlevel=N`). Behind the map a
-> backdrop of 2x2 multicolour characters (drawn in the editor's Tiles tab)
+> backdrop of one multicolour character (drawn in the editor's Tiles tab)
 > moves on its own, slower than the map and also when it stands still:
-> parallax, for 32 bytes of charset a frame at most. Sections carry destructible turrets
+> parallax. It shows through the holes of the tiles too: at each level's
+> start `bg_gen` writes code (at $a800) that merges it into the level's
+> characters, and every frame the rows whose backdrop row changed run
+> again. Sections carry destructible turrets
 > (`turrets.asm`): 2x2-character ones stamped on the map, which leave a
 > wreck, or sprites that follow the scroll; each type has its life, fire
 > (none, straight, aimed, fans of 3 / 5), rate and points.

@@ -20,6 +20,7 @@
 .var CH_BEAM     = $eb               // boss laser: beam
 .var POOL_FIRST  = $b0               // $b0-$d7: characters made on the fly (bullets
 .var POOL_N      = 40                // over the tiles, "software sprites")
+.var MERGE_BUF   = $a800             // bg_gen's code, after the charset: up to $afff
 .var TILE_MC     = $b800             // copies of the tile characters (tiles_mc)
 .var TILE_MC_BASE = TILE_MC - $40*8  // ($40 .. POOL_FIRST-1), made at the start
 .var zp_ss       = $22               // software sprites: source, destination (BASIC
@@ -263,8 +264,9 @@ seed:	.byte $5a
 
 /*
 	BACKDROP: every empty cell of the playfield (and every blank character
-	of the tiles) shows the backdrop, 2 x 2 multicolour characters drawn in
-	the editor: CH_BG + half * 2 + (column & 1), half 0 = top characters.
+	of the tiles) shows the backdrop, one multicolour character drawn in
+	the editor (4 x 8 pixels). The code has room for 2 x 2: CH_BG + half * 2
+	+ (column & 1), half 0 = top characters; the generator repeats the one.
 	A screen row r shows half (r + bg_par) & 1; every move of the playfield
 	takes the rows one down, so bg_par flips and the new top row gets the
 	other half (next_row).
@@ -274,6 +276,13 @@ seed:	.byte $5a
 	bg_y - yfine + 8 * bg_par (mod 16) in the characters, so on the screen
 	the pattern is at bg_y whatever the scroll: one of the 16 copies
 	(bg_copies, tiles.asm) goes into the charset when that changes, 32 bytes.
+	THROUGH THE HOLES: the tile characters show it too, where their pixels
+	are background (00). At the level's start bg_gen writes code at
+	MERGE_BUF that ORs the backdrop into those bytes (only on the pixels
+	BG_UNION may light: the backdrop lights its left column only, so that
+	it stays short), one routine per row of the characters; every frame
+	bg_merge runs the rows whose backdrop row changed. The characters are
+	the same in every cell, as the pattern is 8 pixels tall, like them.
 */
 // the playfield empty, after clearscreen: backdrop cells, their colour RAM
 bg_init: {
@@ -318,7 +327,7 @@ out:
 }
 bg_h:	.byte 0                         // half * 2
 
-// IRQ1, once a frame: the backdrop moves
+// IRQ1, once a frame: the backdrop moves, the tiles' holes follow
 bg_tick: {
 	lda bg_fr
 	clc
@@ -327,6 +336,8 @@ bg_tick: {
 	lda bg_y
 	adc #>BG_SPEED
 	sta bg_y
+	jsr bg_phase
+	jmp bg_merge
 }
 // the copy for bg_y, bg_par and the fine scroll of this frame (d011f)
 bg_phase: {
@@ -354,6 +365,166 @@ bg_phase: {
 	}
 	rts
 }
+
+// IRQ1 only (its code is not reentrant): the rows of the characters whose
+// backdrop row changed, merged again
+bg_merge: {
+	lda bg_ready
+	bne !+
+	rts
+!:
+	ldx #0
+row:
+	lda CHARSET+CH_BG*8,x
+	and #BG_UNION
+	cmp bg_last,x
+	beq next
+	sta bg_last,x
+	lda bm_lo,x
+	sta jv
+	lda bm_hi,x
+	sta jv+1
+	stx bm_j
+	jsr call
+	ldx bm_j
+next:
+	inx
+	cpx #8
+	bne row
+	rts
+call:
+	jmp (jv)
+}
+
+/*
+	After level_load (its charset fresh, X = the level): the code that
+	merges the backdrop into the holes of its characters, at MERGE_BUF.
+	For every row j of the characters, every character $40.. of the level
+	with holes (00) where the backdrop may light (m = holes & BG_UNION):
+	  lda CHARSET+CH_BG*8+j / and #m / tax      (when m changes)
+	  stx char+j                                (a byte all holes)
+	  txa / ora #byte / sta char+j              (the others)
+	and rts. tools/leveldata.py merge_plan makes sure it fits.
+*/
+bg_gen: {
+	lda level_ncodes,x
+	sta bg_n
+	lda #<MERGE_BUF
+	sta zp_sd
+	lda #>MERGE_BUF
+	sta zp_sd+1
+	ldx #0
+row:
+	stx bm_j
+	lda zp_sd
+	sta bm_lo,x
+	lda zp_sd+1
+	sta bm_hi,x
+	lda #0                          // the mask in X: none yet
+	sta bg_m
+	txa
+	clc
+	adc #<(CHARSET+$40*8)
+	sta zp_ss
+	lda #>(CHARSET+$40*8)
+	adc #0
+	sta zp_ss+1
+	lda bg_n
+	sta bg_c
+	bne char
+	jmp end                         // a level without characters of its own
+char:
+	ldy #0
+	lda (zp_ss),y
+	sta bg_b
+	tay
+	lda tmask,y
+	and #BG_UNION
+	beq skip
+	cmp bg_m
+	beq same
+	sta bg_m
+	lda #$ad                        // lda abs
+	jsr emit
+	lda bm_j
+	clc
+	adc #<(CHARSET+CH_BG*8)
+	jsr emit
+	lda #>(CHARSET+CH_BG*8)
+	jsr emit
+	lda #$29                        // and #
+	jsr emit
+	lda bg_m
+	jsr emit
+	lda #$aa                        // tax
+	jsr emit
+same:
+	lda bg_b
+	bne ora_
+	lda #$8e                        // stx abs
+	jsr emit
+	jmp addr
+ora_:
+	lda #$8a                        // txa
+	jsr emit
+	lda #$09                        // ora #
+	jsr emit
+	lda bg_b
+	jsr emit
+	lda #$8d                        // sta abs
+	jsr emit
+addr:
+	lda zp_ss
+	jsr emit
+	lda zp_ss+1
+	jsr emit
+skip:
+	lda zp_ss
+	clc
+	adc #8
+	sta zp_ss
+	bcc !+
+	inc zp_ss+1
+!:
+	dec bg_c
+	beq end
+	jmp char
+end:
+	lda #$60                        // rts
+	jsr emit
+	ldx bm_j
+	lda #0                          // the characters: as yet without it
+	sta bg_last,x
+	inx
+	cpx #8
+	beq !+
+	jmp row
+!:
+	lda #$ff                        // the next IRQ merges them all
+	sta bg_ready
+	rts
+emit:
+	ldy #0
+	sta (zp_sd),y
+	inc zp_sd
+	bne !+
+	inc zp_sd+1
+!:
+	rts
+}
+.assert "bg_gen's code above the charset", MERGE_BUF >= CHARSET+$800, true
+bm_lo:	.fill 8, 0
+bm_hi:	.fill 8, 0
+bg_last: .fill 8, 0
+bm_j:	.byte 0
+jv:	.word 0
+bg_ready: .byte 0
+bg_n:	.byte 0
+bg_c:	.byte 0
+bg_b:	.byte 0
+bg_m:	.byte 0
+tmask:	.fill 256, ((i&3)==0 ? 3 : 0) | ((i&$0c)==0 ? $0c : 0) | ((i&$30)==0 ? $30 : 0) | ((i&$c0)==0 ? $c0 : 0)
+
 bg_fr:	.byte 0
 bg_y:	.byte 0
 bg_t:	.byte 0

@@ -114,6 +114,9 @@ pc_v:	.byte 0
 	Only while no section is on the screen (next_stage waits).
 */
 level_load: {
+	stx ll_lv
+	lda #0                          // bg_merge: hands off the old code
+	sta bg_ready
 	lda level_load_lo,x
 	sta zp_src
 	lda level_load_hi,x
@@ -169,9 +172,12 @@ next:
 	inc zp_src+1
 	jmp rec
 done:
-	jmp tiles_mc
+	jsr tiles_mc                    // (from the charset as it is: no backdrop)
+	ldx ll_lv
+	jmp bg_gen
 }
 ll_n:	.byte 0
+ll_lv:	.byte 0
 
 /*
 	A = section: start scrolling it into view. While the rows of another
