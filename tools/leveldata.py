@@ -335,7 +335,9 @@ def check(project):
             or not 0 <= int(b["speed"]) <= 255:
         errs.append(f"backdrop: {BG_H} rows of {BG_W} digits 0-3, speed 0-255")
     supers, sec_rows = super_tiles(project)
-    for n, lv in enumerate(project["levels"], 1):
+    for n, lv0 in enumerate(project["levels"], 1):
+      for tag, lv in builds(lv0):
+        where = f"level {n}" + (" (short)" if tag else "")
         try:
             level_charset(project, lv, supers, sec_rows)
         except ValueError as e:
@@ -347,7 +349,7 @@ def check(project):
                 except ValueError:
                     one = "> " + str(len(FREE))
                 parts.append(f"{name} {one}")
-            errs.append(f"level {n}: {e} ({', '.join(parts)}; the ones they share "
+            errs.append(f"{where}: {e} ({', '.join(parts)}; the ones they share "
                         "count once)")
     if not errs:
         for n, m in enumerate(merge_counts(project), 1):
@@ -427,6 +429,15 @@ def event_asm(ev):
     raise ValueError(k)
 
 
+def builds(level):
+    """the builds a level has a charset for: [("", its events)] and, when it
+    has short events, ("short", those): each build loads only its own"""
+    out = [("", {"events": level["events"]})]
+    if level.get("short"):
+        out.append(("short", {"events": level["short"]}))
+    return out
+
+
 def level_sections(level):
     """names of the sections a level scrolls (its events and its short ones)"""
     return {e["section"] for e in level["events"] + level.get("short", []) if e["type"] == "section"}
@@ -494,7 +505,8 @@ def char_counts(project):
     out = []
     for lv in project["levels"]:
         try:
-            out.append((lv.get("name", ""), len(level_charset(project, lv, supers, sec_rows)[0])))
+            out.append((lv.get("name", ""), max(len(level_charset(project, b, supers, sec_rows)[0])
+                                                for _, b in builds(lv))))
         except ValueError:
             out.append((lv.get("name", ""), None))
     return out
@@ -507,7 +519,9 @@ def merge_counts(project):
     out = []
     for lv in project["levels"]:
         try:
-            out.append(merge_plan(level_charset(project, lv, supers, sec_rows)[0], px))
+            plans = [merge_plan(level_charset(project, b, supers, sec_rows)[0], px)
+                     for _, b in builds(lv)]
+            out.append((max(p[0] for p in plans), max(p[1] for p in plans)))
         except ValueError:
             out.append(None)
     return out
@@ -548,19 +562,20 @@ def tiles_asm(project):
 
     # every level: what level_load copies (src, dst, length), its data
     blobs = {}                                  # bytes -> label: levels that share it
-    lv_records = []
-    lv_ncodes = []
-    for n, lv in enumerate(project["levels"], 1):
+    lv_records = []                             # per level: {build: (records, codes)}
+    for n, lv0 in enumerate(project["levels"], 1):
+      lv_records.append({})
+      for tag, lv in builds(lv0):
         try:
             chars, st, codes = level_charset(project, lv, supers, sec_rows)
         except ValueError as e:
-            raise ValueError(f"level {n}: {e}")
+            raise ValueError(f"level {n}" + (" (short)" if tag else "") + f": {e}")
         cs = bytearray()
         for code, data in chars:                # codes from $40 up, $a0 kept
             while 0x40 + len(cs) // 8 < code:
                 cs += bytes([0xff] * 8)         # (only $a0: the reversed space)
             cs += data
-        lv_ncodes.append(len(cs) // 8)
+        ncodes = len(cs) // 8
         wreck = bytearray()
         for t in types:
             wreck += bytes(codes.get(d, CH_BG) for d in turret_cells(t["wreck"])) \
@@ -588,18 +603,26 @@ def tiles_asm(project):
             if data not in blobs:
                 blobs[data] = f"ld_{len(blobs)}"
             lrec.append((blobs[data], dst, len(data)))
-        lv_records.append(lrec)
+        lv_records[-1][tag] = (lrec, ncodes)
     out.append("// what level_load copies for every level: source, destination, length")
-    for n, lrec in enumerate(lv_records, 1):
-        out.append(f"level_{n}_load:")
-        for src, dst, ln in lrec:
-            out.append(f"\t.word {src}, {dst}, {ln}")
-        out.append("\t.word 0")
+    out.append("// (a :shortlevel build loads the charset of the short events, if any)")
+    for n, b in enumerate(lv_records, 1):
+        for tag, (lrec, _) in b.items():
+            out.append(f"level_{n}_load{'_' + tag if tag else ''}:")
+            for src, dst, ln in lrec:
+                out.append(f"\t.word {src}, {dst}, {ln}")
+            out.append("\t.word 0")
+    short = 'cmdLineVars.containsKey("shortlevel")'
+
+    def pick(b, f):
+        return f(b[""], "") if "short" not in b else f"({short} ? {f(b['short'], '_short')} : {f(b[''], '')})"
     n = len(lv_records)
-    out.append("level_ncodes:\t.byte " + ",".join(str(c) for c in lv_ncodes) +
+    out.append("level_ncodes:\t.byte " + ",".join(pick(b, lambda v, t: str(v[1])) for b in lv_records) +
                "   // codes $40.. of each level (bg_gen merges them)")
-    out.append("level_load_lo:\t.byte " + ",".join(f"<level_{i}_load" for i in range(1, n + 1)))
-    out.append("level_load_hi:\t.byte " + ",".join(f">level_{i}_load" for i in range(1, n + 1)))
+    out.append("level_load_lo:\t.byte " + ",".join(
+        pick(b, lambda v, t, i=i: f"<level_{i}_load{t}") for i, b in enumerate(lv_records, 1)))
+    out.append("level_load_hi:\t.byte " + ",".join(
+        pick(b, lambda v, t, i=i: f">level_{i}_load{t}") for i, b in enumerate(lv_records, 1)))
     far, near, used = [], [], 0                 # the data: at $9000 while it fits
     for data, label in blobs.items():
         lines = [f"{label}:"] + ["\t.byte " + ",".join(f"${b:02x}" for b in data[i:i + 16])
