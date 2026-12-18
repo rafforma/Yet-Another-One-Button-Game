@@ -14,13 +14,17 @@
 
 .var CH_BG       = $e0               // $e0-$e3: the backdrop (tools/leveldata.py:
                                     // the same)
-.var CH_BGH      = $e4               // the backdrop as the holes show it (its colour
-                                    // RAM pixels dark blue): the tiles' characters
-                                    // all holes; bg_merge reads it. $e5-$e7 free
-.var CH_WALL_L   = $e8
-.var CH_WALL_R   = $e9
-.var CH_WARN     = $ea               // boss laser: warning line
-.var CH_BEAM     = $eb               // boss laser: beam
+.var CH_BGH      = $e4               // $e4-$e7: the holes' pattern, its quarters
+                                    // (row half * 2 + column & 1, like CH_BG):
+                                    // the tiles' characters all holes (bg_fix
+                                    // picks the quarter); bg_merge reads them
+.var CH_STAR     = $e8               // $e8-$ea: the starfield's layers (stars.asm)
+.var CH_STARH    = $ad               // $ad-$af: the same in the holes (taken from
+                                    // the tiles' codes; $eb free)
+.var CH_WALL_L   = $f8
+.var CH_WALL_R   = $f9
+.var CH_WARN     = $fa               // boss laser: warning line
+.var CH_BEAM     = $fb               // boss laser: beam
 .var POOL_FIRST  = $b0               // $b0-$c2: characters made on the fly (bullets
 .var POOL_N      = 19                // over the tiles, "software sprites")
 .var BB_FIRST    = POOL_FIRST+POOL_N // $c3-$d7: the bullets over the backdrop (bb_build)
@@ -43,14 +47,8 @@
 .var zp_col      = $fd               // $fd/$fe colour pointer
 
 custom_chars:
-	// the backdrop (bg_phase), free
-	.fill 8*8, 0
-	// walls: yellow stripe next to the red block
-	.fill 8, %11100000
-	.fill 8, %00000111
-	// boss laser: dotted warning line, then the beam (2 chars wide)
-	.byte %00011000,0,%00011000,0,%00011000,0,%00011000,0
-	.fill 8, %11111111                // beam: solid, only its colour changes
+	// the backdrop (bg_phase), the stars (stars.asm), free
+	.fill 12*8, 0
 	// medium bullets: 4 pixels wide
 	.var med = List().add(%0110, %1111, %1111, %1111)
 	.for (var xo=0;xo<2;xo++) {
@@ -64,7 +62,12 @@ custom_chars:
 			.for (var k=0;k<8;k++) .byte (floor(k/4)==half) ? (%11000000 >> (xo*2)) : 0
 		}
 	}
-	.fill 4*8, 0                      // ($f8-$fb: free)
+	// walls: yellow stripe next to the red block
+	.fill 8, %11100000
+	.fill 8, %00000111
+	// boss laser: dotted warning line, then the beam (2 chars wide)
+	.byte %00011000,0,%00011000,0,%00011000,0,%00011000,0
+	.fill 8, %11111111                // beam: solid, only its colour changes
 	// large bullet: 6x8 energy ball. Between two rows it needs two chars:
 	// $fc whole ball, $fd its top half in the lower part of a cell,
 	// $fe its bottom half in the upper part of the next cell
@@ -173,7 +176,7 @@ bb_k:	.byte $ff                       // the backdrop's phase they were made for
 bb_t:	.byte 0
 bb_y:	.byte 0
 bb_update: {
-	lda bg_k
+	lda bg_k                        // the empty cells' phase, the version
 	cmp bb_k
 	beq !+
 	sta bb_k
@@ -219,6 +222,24 @@ init_charset: {
 	iny
 	cpy #(custom_chars_end-custom_chars)
 	bne !-
+	ldx #0                          // OWN_MASK: every byte's pixel pairs
+own:                                    // cleared where it has one (mcMask)
+	stx om_t
+	lda #$ff
+	sta om_m
+	.for (var p=0;p<4;p++) {
+		lda om_t
+		and #(3 << (p*2))
+		beq !+
+		lda om_m
+		and #($ff ^ (3 << (p*2)))
+		sta om_m
+	!:
+	}
+	lda om_m
+	sta OWN_MASK,x
+	inx
+	bne own
 	ldy #6*8-1
 !:
 	lda eb_chars,y
@@ -343,8 +364,9 @@ seed:	.byte $5a
 	pixels a frame, all the time, while the map moves only when a section
 	comes (128): a far layer, parallax. Its pixels are shifted down
 	bg_y - yfine + 8 * bg_par (mod 16) in the characters, so on the screen
-	the pattern is at bg_y whatever the scroll: one of the 16 copies
-	(bg_copies, tiles.asm) goes into the charset when that changes, 32 bytes.
+	the pattern is at bg_y whatever the scroll: bg_phase writes the
+	characters again when that changes. Every section picks its pattern
+	(PATTERNS, below).
 	THROUGH THE HOLES: the tile characters show it too, where the editor's
 	transparency layer says (BG_MASKS, from level_load: 00 pixels can
 	be solid black too). At the level's start bg_gen writes code at
@@ -380,66 +402,206 @@ row:
 	bpl row
 	lda #0                          // the hidden screen: copied again
 	sta cp_row
+	jsr stars_reset
 	lda #$ff                        // the glyphs again
 	sta bg_k
+	sta bg_k2
 	jmp bg_phase
 }
 
 // A = a character for the cell at column Y of a row of half bg_h:
 // the backdrop's right one if it is CH_BG. Keeps X, Y.
 bg_fix: {
+	sta bf_t
+	and #$f8                        // CH_BG or CH_BGH
 	cmp #CH_BG
 	bne out
+	lda bf_t
+	and #$fc
+	sta bf_t
 	tya
 	and #1
 	ora bg_h
-	ora #CH_BG
+	ora bf_t
+	rts
 out:
+	lda bf_t
 	rts
 }
+bf_t:	.byte 0
 bg_h:	.byte 0                         // half * 2
 
 // IRQ1, once a frame: the backdrop moves (the tiles' holes follow at its
 // exit: bg_late)
 bg_tick: {
-	lda bg_fr
+	lda bg_fr                       // the empty cells: the first pattern
 	clc
-	adc #<BG_SPEED
+	adc bg_spd0
 	sta bg_fr
 	lda bg_y
-	adc #>BG_SPEED
+	adc #0
 	sta bg_y
+	lda bg_fr2                      // the holes: the section's
+	clc
+	adc bg_spd
+	sta bg_fr2
+	lda bg_y2
+	adc #0
+	sta bg_y2
+	lda pt_step                     // a pattern coming: a row a step
+	beq !+
+	jsr pat_step
+!:
+	jmp bg_phase
 }
-// the copy for bg_y, bg_par and the fine scroll of this frame (d011f)
-bg_phase: {
-	lda d011f
+// bg_phase: patterns.asm (at $b000, after the scroll copy)
+bg_p2:	.fill 16, 0                     // the empty cells' pattern, twice
+bg_bh2:	.fill 16, 0                     // the same as the holes would show it
+bg_q0:	.fill 32, 0                     // the holes' pattern: left characters,
+bg_q1:	.fill 32, 0                     // right ones, 16 rows twice
+bg_bbh:	.fill 8, 0                      // bb_build's backdrop: the empty cells' one
+bg_spd0: .byte 0
+bg_spd:	.byte 0
+bg_bseq: .byte 0                        // 0 / 8
+bg_hseq: .byte 0                        // 0-$70
+bg_k2:	.byte $ff
+bg_ver:	.byte 0
+bg_fr2:	.byte 0
+bg_y2:	.byte 0
+
+/*
+	PATTERNS (tiles.asm pat_p, pat_h, pat_spd; section_pat): the empty
+	cells show the first one, always; the holes of the tiles (their
+	transparency layer) the pattern of their section. When a section starts
+	coming (scroll_start) its pattern takes the holes: the old one goes
+	away a row of the character every 2 frames, then the new one comes the
+	same way.
+*/
+// A = pattern of the holes: at once (a new game); the empty cells: the first
+pat_set: {
+	sta pt_tgt
+	sta pt_cur
+	lda #0
+	sta pt_step
+	ldx #7
+!:
+	jsr pat_row
+	lda pat_p0,x
+	sta bg_p2,x
+	sta bg_p2+8,x
+	lda pat_b0,x
+	sta bg_bh2,x
+	sta bg_bh2+8,x
+	dex
+	bpl !-
+	lda bg_bseq
+	eor #8
+	sta bg_bseq
+	lda pat_spd
+	sta bg_spd0
+	ldx pt_tgt
+	lda pat_spd,x
+	sta bg_spd
+	jmp pat_bump
+}
+// A = pattern: from now on (keeps Y)
+pat_go: {
+	sta pt_tgt
+	lda pt_step
+	bne out                         // on its way: it ends with pt_tgt
+	lda pt_tgt
+	cmp pt_cur
+	beq out
+	lda #1
+	sta pt_step
+out:
+	rts
+}
+// IRQ1: steps 1-8 clear rows 0-7, 9-16 make them those of pt_tgt
+pat_step: {
+	inc pt_div
+	lda pt_div
+	and #1
+	bne out
+	ldx pt_step
+	inc pt_step
+	dex
+	cpx #8
+	bcs fill
+	lda #0
+	sta bg_q0,x
+	sta bg_q0+8,x
+	sta bg_q0+16,x
+	sta bg_q0+24,x
+	sta bg_q1,x
+	sta bg_q1+8,x
+	sta bg_q1+16,x
+	sta bg_q1+24,x
+	jmp pat_bump
+fill:
+	bne !+
+	ldy pt_tgt                      // step 9: its speed
+	sty pt_cur
+	lda pat_spd,y
+	sta bg_spd
+!:
+	txa
 	and #7
-	sta bg_t
-	lda bg_par
+	tax
+	jsr pat_row
+	cpx #7
+	bne pat_bump
+	lda #0                          // the last row: done (another one
+	sta pt_step                     // asked meanwhile: again)
+	lda pt_tgt
+	cmp pt_cur
+	beq pat_bump
+	lda #1
+	sta pt_step
+	jmp pat_bump
+out:
+	rts
+}
+// row X (and X + 8) of pattern pt_tgt into bg_q0 / bg_q1. Keeps X.
+pat_row: {
+	stx pt_t
+	lda pt_tgt                      // 32 bytes a pattern (8 at most)
+	asl
+	asl
 	asl
 	asl
 	asl
 	clc
-	adc bg_y
-	sec
-	sbc bg_t
-	and #15
-	cmp bg_k
-	bne !+
-	rts
-!:
-	sta bg_k
-	tax
-	.for (var j=0;j<32;j++) {
-		lda bg_copies+j*16,x
-		sta CHARSET+CH_BG*8+j
-	}
-	.for (var j=0;j<8;j++) {         // as the holes show it (bg_merge)
-		lda bg_hcopies+j*16,x
-		sta CHARSET+CH_BGH*8+j
-	}
+	adc pt_t
+	tay
+	lda pat_h,y
+	sta bg_q0,x
+	sta bg_q0+16,x
+	lda pat_h+8,y
+	sta bg_q0+8,x
+	sta bg_q0+24,x
+	lda pat_h+16,y
+	sta bg_q1,x
+	sta bg_q1+16,x
+	lda pat_h+24,y
+	sta bg_q1+8,x
+	sta bg_q1+24,x
 	rts
 }
+// a new version: bg_phase makes the characters again
+pat_bump: {
+	lda bg_hseq
+	clc
+	adc #16
+	and #$70
+	sta bg_hseq
+	rts
+}
+pt_step: .byte 0
+pt_div:	.byte 0
+pt_tgt:	.byte 0
+pt_cur:	.byte 0
+pt_t:	.byte 0
 .label bg_hole = CHARSET+CH_BGH*8
 
 // At the exit of IRQ1 (bg_late, from retirq: after the sprites of the top
@@ -466,11 +628,26 @@ bg_merge: {
 !:
 	ldx #0
 row:
+	.if (BG_BIG != 0) {
+	ldy #0                          // any of the 4 quarters' row x changed
+	.for (var v=0;v<4;v++) {
+		lda bg_hole+v*8,x
+		and #BG_UNION
+		cmp bg_last+v*8,x
+		beq !+
+		sta bg_last+v*8,x
+		iny
+	!:
+	}
+	tya
+	beq next
+	} else {
 	lda bg_hole,x
 	and #BG_UNION
 	cmp bg_last,x
 	beq next
 	sta bg_last,x
+	}
 	lda bm_lo,x
 	sta jv
 	lda bm_hi,x
@@ -513,6 +690,7 @@ row:
 	sta bm_hi,x
 	lda #0                          // the mask in X: none yet
 	sta bg_m
+	sta bg_ci
 	txa
 	clc
 	adc #<(CHARSET+$40*8)
@@ -537,16 +715,33 @@ char:
 	lda (zp_sg),y
 	and #BG_UNION
 	beq skip
+	ldy bg_ci                       // its quarter of the pattern (BG_VAR)
+	pha
+	lda #1
+	sta HOLEY,y                     // (the software sprites: soft_sprite)
+	pla
+	ldx BG_VAR,y
 	cmp bg_m
+	bne new
+	cpx bg_v
 	beq same
+new:
 	sta bg_m
-	lda #$ad                        // lda abs
+	stx bg_v
+	lda #$ad                        // lda abs: bg_hole + quarter * 8 + j
 	jsr emit
-	lda bm_j
+	lda bg_v
+	asl
+	asl
+	asl
 	clc
+	adc bm_j
 	adc #<bg_hole
+	php
 	jsr emit
+	plp
 	lda #>bg_hole
+	adc #0
 	jsr emit
 	lda #$29                        // and #
 	jsr emit
@@ -575,6 +770,7 @@ addr:
 	lda zp_ss+1
 	jsr emit
 skip:
+	inc bg_ci
 	lda zp_ss
 	clc
 	adc #8
@@ -591,6 +787,9 @@ end:
 	ldx bm_j
 	lda #0                          // the characters: as yet without it
 	sta bg_last,x
+	sta bg_last+8,x
+	sta bg_last+16,x
+	sta bg_last+24,x
 	inx
 	cpx #8
 	beq !+
@@ -611,7 +810,7 @@ emit:
 .assert "bg_gen's code above the charset", MERGE_BUF >= CHARSET+$800, true
 bm_lo:	.fill 8, 0
 bm_hi:	.fill 8, 0
-bg_last: .fill 8, 0
+bg_last: .fill 32, 0
 bm_j:	.byte 0
 jv:	.word 0
 bg_ready: .byte 0
@@ -619,6 +818,9 @@ bg_n:	.byte 0
 bg_c:	.byte 0
 bg_b:	.byte 0
 bg_m:	.byte 0
+bg_v:	.byte 0
+bg_ci:	.byte 0
+.assert "BG_VAR under $c000", BG_VAR+$70 <= $c000, true
 .assert "BG_MASKS: CHARSET+$200 apart by whole pages", <(BG_MASKS-(CHARSET+$40*8)), 0
 .assert "BG_MASKS under $bfff", BG_MASKS+$70*8 <= $bfff, true
 
@@ -749,6 +951,9 @@ build_targets: {
 	lda sprite_anim_id,x
 	cmp #ANIM_WALK
 	bne skip
+	lda sprite_model_id,x           // the boss: boss_hit, its box first
+	cmp #MODEL_BOSS
+	beq skip
 	txa
 	sta target_list,y
 	iny
@@ -837,6 +1042,16 @@ hit_loop:
 	jmp skip
 
 draw:
+	lda boss_on                     // the sprite boss
+	beq !+
+	jsr boss_hit
+	bcc !+
+	jsr enemy_damage
+	ldx bu_i
+	lda #0
+	sta pb_on,x
+	jmp skip
+!:
 	jsr turret_hit                  // the map's char turrets
 	bcs !+
 	jsr block_hit                   // its destructible blocks
@@ -935,8 +1150,11 @@ cell:                               // pp_part: 0 / NB (second cell)
 	lda pb_uc,x                     // on a tile: a software sprite
 	cmp #$40
 	bcc plain
-	cmp #POOL_FIRST
-	bcs onbg
+	cmp #CH_STARH
+	bcc !+
+	jsr hole_src                    // a hole of the section's pattern:
+	bcc onbg                        // a software sprite over it too
+!:
 	sta ss_src
 	jsr pool_get
 	beq plain
@@ -998,7 +1216,10 @@ glyph:
 	cmp bb_t
 	bne out
 back:
+	lda pp_row
+	sta us_row
 	lda pb_uc,x
+	jsr unstar
 	sta (zp_scr),y
 	stx pp_x2
 	ldx pp_row
@@ -1272,7 +1493,7 @@ drawable: {
 	bcc yes
 	cmp #CH_BG                      // software sprites, enemy bullets
 	bcc no
-	cmp #CH_BGH+1                   // the backdrop; then walls, player bullets
+	cmp #CH_BG+12                   // the backdrop, the stars; then player bullets, walls
 	bcc yes
 no:
 	clc
@@ -1349,8 +1570,11 @@ eb_cell: {
 	lda eb_uc,x
 	cmp #$40                        // space: no need
 	bcc plain
-	cmp #POOL_FIRST
-	bcs onbg
+	cmp #CH_STARH
+	bcc !+
+	jsr hole_src                    // a hole of the section's pattern:
+	bcc onbg                        // a software sprite over it too
+!:
 	sta ss_src
 	jsr pool_get
 	beq plain
@@ -1380,6 +1604,34 @@ out:
 	rts
 }
 
+// A = a character >= CH_STARH under a bullet: carry set and A = the
+// quarter of CH_BGH to draw on if it shows the holes' pattern (a star in
+// a hole: the first, they are all alike then), else carry clear
+hole_src: {
+	cmp #POOL_FIRST
+	bcc star
+	cmp #CH_BGH
+	bcc no
+	cmp #CH_BGH+4
+	bcs no
+	rts                             // (carry set)
+star:
+	lda #CH_BGH
+	sec
+	rts
+no:
+	clc
+	rts
+}
+
+.label OWN_MASK = $0400                 // 256 bytes (free RAM: the VIC is in bank 2)
+om_t:	.byte 0
+om_m:	.byte 0
+ss_hole: .byte 0
+ss_own:	.fill 8, 0
+ss_tsrc: .fill 8, 0
+.label HOLEY = $0500                    // $70: the codes with holes the pattern shows
+
 /*
 	SOFTWARE SPRITE: pool character ss_dst = tile ss_src (its multicolour
 	copy, TILE_MC) masked, with the bullet glyph ss_glyph ($d8-$ff) over it.
@@ -1389,13 +1641,56 @@ out:
 soft_sprite: {
 	stx ss_x
 	sty ss_y
+	lda #0
+	sta ss_hole
 	lda ss_src                      // source
+	cmp #CH_BGH
+	bcc !+
+	inc ss_hole
+	jsr mul8                        // a hole: the pattern as it is now
+	sta zp_ss
+	txa
+	clc
+	adc #>CHARSET
+	sta zp_ss+1
+	bne dst
+!:
+	sec                             // a tile with holes the pattern shows
+	sbc #$40                        // in (HOLEY, bg_gen): from the charset,
+	tay                             // merged, its accents as structure
+	lda HOLEY,y
+	beq copy
+	lda #2                          // (ss_hole 2: a tile with holes)
+	sta ss_hole
+	lda ss_src
+	jsr mul8
+	sta zp_ss
+	txa
+	clc
+	adc #>CHARSET
+	sta zp_ss+1
+	ldy #7
+!:
+	lda (zp_ss),y
+	tax
+	lda tile_remap,x
+	sta ss_tsrc,y
+	dey
+	bpl !-
+	lda #<ss_tsrc
+	sta zp_ss
+	lda #>ss_tsrc
+	sta zp_ss+1
+	bne dst
+copy:
+	lda ss_src
 	jsr mul8
 	sta zp_ss
 	txa
 	clc
 	adc #>TILE_MC_BASE
 	sta zp_ss+1
+dst:
 	lda ss_dst                      // destination
 	jsr mul8
 	sta zp_sd
@@ -1420,6 +1715,44 @@ soft_sprite: {
 	lda zp_sg+1
 	adc #>(sp_mask-sp_glyph)
 	sta zp_sm+1
+	lda ss_hole                     // over the pattern: no outline, only
+	beq !+++                        // the glyph's own pixels cleared
+	cmp #2
+	bne whole
+	lda ss_src                      // a tile with holes: the outline on its
+	jsr mul8                        // pixels, in its holes only the glyph's
+	clc                             // own (BG_MASKS: the holes)
+	adc #<(BG_MASKS-$40*8)
+	sta bgm+1
+	txa
+	adc #>(BG_MASKS-$40*8)
+	sta bgm+2
+	ldy #7
+!:
+	lda (zp_sg),y
+	tax
+	lda OWN_MASK,x
+bgm:	and $ffff,y
+	ora (zp_sm),y
+	sta ss_own,y
+	dey
+	bpl !-
+	bmi own
+whole:
+	ldy #7
+!:
+	lda (zp_sg),y
+	tax
+	lda OWN_MASK,x
+	sta ss_own,y
+	dey
+	bpl !-
+own:
+	lda #<ss_own
+	sta zp_sm
+	lda #>ss_own
+	sta zp_sm+1
+!:
 	ldx ss_glyph
 	lda sp_rows-SP_FIRST,x
 	bne !+
@@ -1593,7 +1926,10 @@ glyph:
 	cmp #CH_EB+6
 	bcs out
 back:
+	lda er_row
+	sta us_row
 	lda eb_uc,x
+	jsr unstar
 	sta (zp_scr),y
 	stx pp_x2
 	ldx er_row

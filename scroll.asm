@@ -41,7 +41,8 @@ sc_k:	.byte 0                        // character row inside the super tile (3..
 sc_lo:	.byte 0                        // map row being read
 sc_hi:	.byte 0
 sc_coarse:	.byte 0                    // a move waits for the lower border
-sc_next:	.byte 0                    // section waiting + 1 (0: none)
+sc_next:	.byte 0
+sc_pad:	.byte 0                    // section waiting + 1 (0: none)
 nr_chr:	.fill PF_W, 32                 // the next top row
 nr_col:	.fill PF_W, 0
 
@@ -61,6 +62,8 @@ scroll_reset_play: {
 	sta sc_coarse
 	sta sc_next
 	jsr turrets_reset
+	lda #0                          // the first pattern
+	jsr pat_set
 	lda #3
 	sta yfine
 	ora d011_base
@@ -120,6 +123,11 @@ level_load: {
 	stx ll_lv
 	lda #0                          // bg_merge: hands off the old code
 	sta bg_ready
+	ldy #$6f                        // the quarters: 0 unless the level's
+!:	sta BG_VAR,y                    // records say otherwise; no holes yet
+	sta HOLEY,y
+	dey
+	bpl !-
 	lda level_load_lo,x
 	sta zp_src
 	lda level_load_hi,x
@@ -200,6 +208,10 @@ scroll_start: {
 	rts
 load:
 	tay
+	lda #1                          // its first row: aligned (next_row)
+	sta sc_pad
+	lda section_pat,y               // its backdrop (chars.asm: patterns)
+	jsr pat_go
 	jsr turrets_section
 	lda section_lo,y                // last row: lo + (rows-1)*PF_TILES
 	sta sc_lo
@@ -285,13 +297,14 @@ next_row: {
 	jsr scroll_start.load
 	jmp map
 empty:
+	dec sc_tail
+pad:
 	jsr empty_colour
 	ldx #PF_W-1
 !:
 	sta nr_col,x
 	dex
 	bpl !-
-	dec sc_tail
 	ldx #PF_W-1
 	lda #CH_BG
 !:
@@ -300,6 +313,12 @@ empty:
 	bpl !-
 	jmp back
 map:
+	lda sc_pad                      // a section's first row: on a row of
+	beq !+                          // half 1 (bg_par 0 now), so that its tile
+	lda bg_par                      // rows 0, 2 are half 0 like the quarters
+	bne pad                         // of its characters (BG_VAR): else an
+	sta sc_pad                      // empty row first
+!:
 	lda sc_lo
 	sta zp_src
 	lda sc_hi
@@ -391,17 +410,21 @@ wait:
 	cmp #250
 	bcc wait
 now:
-	lda d011_base                   // fine scroll 0, at once and for the
-	sta d011v                       // frames to come
-	sta d011f
+	php                             // all at once for IRQ1's bg_phase: fine
+	sei                             // scroll 0, the screens, the halves (a
+	lda d011_base                   // 16 x 16 pattern 8 pixels off otherwise)
+	sta d011v                       // fine scroll 0, at once and for the
+	sta d011f                       // frames to come
 	sta $d011
 	jsr scr_flip
 	lda bg_par                      // rows one down: the backdrop's halves
 	eor #1
 	sta bg_par
+	plp
 	jsr bg_phase                    // the backdrop for fine scroll 0
 	jsr shift_colours
 	jsr turrets_shift
+	jsr stars_shift
 	lda #0
 	sta sc_coarse
 	sta cp_row                      // the next copy
@@ -505,6 +528,14 @@ scr_flip: {
 	sta hw_draw_sprite.ds5.ptr+2
 	sta hw_draw_sprite.ds6.ptr+2
 	sta hw_draw_sprite.ds7.ptr+2
+	sta hw_draw_sprite.ds8.ptr+2
+	sta hw_draw_sprite.ds9.ptr+2
+	sta hw_draw_sprite.ds10.ptr+2
+	sta hw_draw_sprite.ds11.ptr+2
+	sta hw_draw_sprite.ds12.ptr+2
+	sta hw_draw_sprite.ds13.ptr+2
+	sta hw_draw_sprite.ds14.ptr+2
+	sta hw_draw_sprite.ds15.ptr+2
 	cpx #0
 	beq to0
 	ldy #7

@@ -48,7 +48,7 @@ level_2_data: {
 level_3_data: {
 	.var L = List()
 	.if (shortlevel) {
-		w_boss(L, 100)
+		w_boss(L, 100, 0)
 	} else {
 		p_row(L, 50, MODEL_BEETLE, List().add(7,14), LIGHT)
 		h_snake(L, 200, MODEL_BAT, WAVE_SNAKE, 6, 14, 9, DARK)
@@ -56,7 +56,7 @@ level_3_data: {
 		p_row(L, 500, MODEL_BEETLE, List().add(7,14), DARK)
 		p_row(L, 650, MODEL_EYE, List().add(6,10,14), LIGHT)
 		p_rain2(L, 900, MODEL_BAT, 8, 40)
-		w_boss(L, 1400)
+		w_boss(L, 1400, 0)
 	}
 	emitLevel(L)
 }
@@ -98,7 +98,7 @@ level_6_data: {
 	p_row(L, 330, MODEL_EYE, List().add(7,11,15), DARK)
 	h_snake(L, 600, MODEL_BAT, WAVE_WIDE, 8, 12, 10.5, DARK)
 	h_snake(L, 800, MODEL_SKULL, WAVE_DIVE, 8, 10, 10.5, LIGHT)
-	w_boss(L, 1100)
+	w_boss(L, 1100, 0)
 	emitLevel(L)
 }
 

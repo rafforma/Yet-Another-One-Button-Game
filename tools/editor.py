@@ -330,6 +330,25 @@ class TilesTab(ttk.Frame):
 
         far = ttk.LabelFrame(self, text="Sfondo lontano (parallasse)", padding=6)
         far.pack(side="left", fill="y", padx=(10, 0))
+        pfr = ttk.Frame(far)
+        pfr.pack(anchor="w", pady=(0, 4))
+        ttk.Label(pfr, text="pattern").pack(side="left")
+        self.pat_name = None
+        self.pat_cb = ttk.Combobox(pfr, state="readonly", width=12)
+        self.pat_cb.pack(side="left", padx=4)
+        self.pat_cb.bind("<<ComboboxSelected>>", self.pick_pattern)
+        for txt, cmd in (("Nuovo", self.new_pattern), ("Rinomina", self.rename_pattern),
+                         ("Elimina", self.delete_pattern)):
+            ttk.Button(pfr, text=txt, width=8, command=cmd).pack(side="left")
+        szf = ttk.Frame(far)
+        szf.pack(anchor="w", pady=(0, 4))
+        ttk.Label(szf, text="dimensione").pack(side="left")
+        self.pat_size = tk.IntVar(value=8)
+        self.size_btns = [ttk.Radiobutton(szf, text=t, variable=self.pat_size, value=v,
+                                          command=self.set_size)
+                          for t, v in (("8×8", 8), ("16×16", 16))]
+        for b in self.size_btns:
+            b.pack(side="left", padx=2)
         ff = ttk.Frame(far)
         ff.pack(anchor="w")
         self.bcv = tk.Canvas(ff, width=ld.BG_W * self.BW, height=ld.BG_H * self.BH,
@@ -363,7 +382,35 @@ class TilesTab(ttk.Frame):
             "'empty', o del tile in cui si trova).\n"
             "Fondere costa: tieni i pixel accesi nella colonna di sinistra e su "
             "poche righe; se è troppo, la barra in alto lo dice.\n"
-            "A destra: lo sfondo e, in bianco, una riga della mappa che scorre.")).pack(anchor="w")
+            "A destra: lo sfondo e, in bianco, una riga della mappa che scorre.\n"
+            "Il primo pattern è lo sfondo delle celle vuote, sempre (8×8). Nei buchi dei tile "
+            "(layer trasparenze) si vede il pattern della loro sezione (scheda Sezioni; "
+            "senza: il primo). Quando una sezione comincia ad arrivare, il suo pattern "
+            "prende i buchi: il vecchio sparisce riga per riga, poi entra il nuovo "
+            "(32 frame). Un pattern 16×16 (2×2 caratteri) costa di più da fondere; "
+            "nei suoi buchi le stelle non si vedono.")).pack(anchor="w")
+        stf = ttk.LabelFrame(far, text="Campo stellato", padding=4)
+        stf.pack(anchor="w", fill="x", pady=(6, 0))
+        self.st_on = tk.BooleanVar()
+        ttk.Checkbutton(stf, text="acceso", variable=self.st_on,
+                        command=self.set_stars).pack(anchor="w")
+        self.st_vars = []
+        for lbl, hi, inc in (("stelle per strato", 16, 1), ("velocità lontane", 255, 8),
+                             ("medie", 255, 8), ("vicine", 255, 8)):
+            r = ttk.Frame(stf)
+            r.pack(anchor="w")
+            ttk.Label(r, text=lbl, width=16).pack(side="left")
+            v = tk.StringVar()
+            sp = ttk.Spinbox(r, from_=1 if hi == 16 else 0, to=hi, increment=inc, width=5,
+                             textvariable=v, command=self.set_stars)
+            sp.pack(side="left")
+            sp.bind("<Return>", self.set_stars)
+            sp.bind("<FocusOut>", self.set_stars)
+            self.st_vars.append(v)
+        ttk.Label(stf, foreground="#555", wraplength=230, justify="left", text=(
+            "Tre strati di stelle sparse (blu, azzurre, del colore del tile "
+            "'empty'), dietro i tile; sopra lo sfondo qui sopra (vuoto: solo "
+            "stelle). Velocità come lo sfondo; la mappa scorre a 128.")).pack(anchor="w")
         self.bphase = 0.0
         self.mphase = 0.0
         self.after(40, self.banimate)
@@ -374,21 +421,136 @@ class TilesTab(ttk.Frame):
     BW, BH = 30, 15                             # a fat pixel of the backdrop
 
     def back(self):
-        return ld.backdrop(self.ed.project)
+        return ld.backdrop(self.ed.project, self.pat_name)
+
+    def fat(self):
+        """a fat pixel on the canvas (w, h), the pattern's columns and rows"""
+        rows = len(self.back()["pixels"])
+        return (self.BW, self.BH, ld.BG_W, ld.BG_H) if rows == ld.BG_H else \
+               (20, 10, 2 * ld.BG_W, 2 * ld.BG_H)
+
+    def set_size(self):
+        b = self.back()
+        n = self.pat_size.get()
+        if (len(b["pixels"]) == ld.BG_H) == (n == 8):
+            return
+        if n == 16 and b["name"] == ld.patterns(self.ed.project)[0]["name"]:
+            messagebox.showinfo("Pattern", "Il primo pattern (lo sfondo delle celle vuote) "
+                                           "resta 8×8: i 16×16 sono per i buchi delle sezioni.")
+            self.pat_size.set(8)
+            return
+        self.ed.push_undo()
+        px = ld.pat16(b["pixels"]) if n == 16 else [r[:ld.BG_W] for r in b["pixels"][:ld.BG_H]]
+        self.set_back(dict(b, pixels=px))
+        self.ed.changed(tiles=True)
+        self.draw_back()
+
+    def set_back(self, b, old=None):
+        pats = self.ed.project.setdefault("patterns", [dict(x) for x in ld.patterns(self.ed.project)])
+        for i, x in enumerate(pats):
+            if x["name"] == (old or b["name"]):
+                pats[i] = b
+                return
+
+    def sync_patterns(self):
+        names = [b["name"] for b in ld.patterns(self.ed.project)]
+        if self.pat_name not in names:
+            self.pat_name = names[0]
+        self.pat_cb.config(values=names)
+        self.pat_cb.set(self.pat_name)
+
+    def pick_pattern(self, e=None):
+        self.pat_name = self.pat_cb.get()
+        self.draw_back()
+
+    def new_pattern(self):
+        names = {b["name"] for b in ld.patterns(self.ed.project)}
+        name = ask_name(self, "Nuovo pattern", "pattern", names)
+        if not name:
+            return
+        self.ed.push_undo()
+        self.ed.project.setdefault("patterns", [dict(x) for x in ld.patterns(self.ed.project)])
+        self.ed.project["patterns"].append({"name": name, "pixels": ["0" * ld.BG_W] * ld.BG_H,
+                                            "speed": self.back()["speed"]})
+        self.pat_name = name
+        self.ed.changed(tiles=True)
+        self.sync_patterns()
+        self.draw_back()
+
+    def rename_pattern(self):
+        old = self.back()["name"]
+        names = {b["name"] for b in ld.patterns(self.ed.project)}
+        name = ask_name(self, "Rinomina pattern", old, names - {old})
+        if not name or name == old:
+            return
+        self.ed.push_undo()
+        self.set_back(dict(self.back(), name=name), old)
+        for sec in self.ed.project["sections"]:
+            if sec.get("pattern") == old:
+                sec["pattern"] = name
+        self.pat_name = name
+        self.ed.changed(tiles=True)
+        self.sync_patterns()
+
+    def delete_pattern(self):
+        pats = ld.patterns(self.ed.project)
+        if len(pats) < 2:
+            messagebox.showinfo("Elimina pattern", "Serve almeno un pattern.")
+            return
+        name = self.back()["name"]
+        used = [sec["name"] for sec in self.ed.project["sections"] if sec.get("pattern") == name]
+        msg = f"Eliminare il pattern '{name}'?"
+        if used:
+            msg += f"\nLe sezioni {', '.join(used)} useranno '{pats[0]['name'] if pats[0]['name'] != name else pats[1]['name']}'."
+        if not messagebox.askyesno("Elimina pattern", msg):
+            return
+        self.ed.push_undo()
+        self.ed.project["patterns"] = [b for b in pats if b["name"] != name]
+        for sec in self.ed.project["sections"]:
+            if sec.get("pattern") == name:
+                sec.pop("pattern")
+        self.pat_name = None
+        self.ed.changed(tiles=True)
+        self.sync_patterns()
+        self.draw_back()
 
     def bpaint(self, e, v):
-        x, y = e.x // self.BW, e.y // self.BH
+        bw, bh, cols, rows = self.fat()
+        x, y = e.x // bw, e.y // bh
         b = self.back()
-        if not (0 <= x < ld.BG_W and 0 <= y < ld.BG_H) or b["pixels"][y][x] == str(v):
+        if not (0 <= x < cols and 0 <= y < rows) or b["pixels"][y][x] == str(v):
             return
         if not self.stroke:
             self.ed.push_undo()
             self.stroke = True
         rows = list(b["pixels"])
         rows[y] = rows[y][:x] + str(v) + rows[y][x + 1:]
-        self.ed.project["backdrop"] = dict(b, pixels=rows)
+        self.set_back(dict(b, pixels=rows))
         self.ed.changed(tiles=True)
         self.draw_back()
+
+    def sync_stars(self):
+        st = ld.stars(self.ed.project)
+        self.st_on.set(bool(st["on"]))
+        for v, x in zip(self.st_vars, [st["n"]] + list(st["speeds"])):
+            if v.get() != str(x):
+                v.set(str(x))
+
+    def set_stars(self, e=None):
+        st = ld.stars(self.ed.project)
+        try:
+            vals = [int(v.get()) for v in self.st_vars]
+        except ValueError:
+            self.bell()
+            return self.sync_stars()
+        new = {"on": bool(self.st_on.get()), "n": max(1, min(16, vals[0])),
+               "speeds": [max(0, min(255, x)) for x in vals[1:]]}
+        if new == st:
+            return self.sync_stars()
+        self.ed.push_undo()
+        self.ed.project["stars"] = new
+        self.ed.changed(tiles=True)
+        self.sync_stars()
 
     def set_bspeed(self, e=None):
         try:
@@ -401,7 +563,7 @@ class TilesTab(ttk.Frame):
             self.bspeed.set(str(b["speed"]))
             return
         self.ed.push_undo()
-        self.ed.project["backdrop"] = dict(b, speed=v)
+        self.set_back(dict(b, speed=v))
         self.ed.changed(tiles=True)
         self.draw_back()
 
@@ -410,18 +572,25 @@ class TilesTab(ttk.Frame):
         if self.bspeed.get() != str(b["speed"]):
             self.bspeed.set(str(b["speed"]))
         pal = ld.tile_palette(self.ed.theme.get(), self.tiles()[0]["colour"])
+        bw, bh, cols, rows = self.fat()
+        self.pat_size.set(8 if rows == ld.BG_H else 16)
+        self.bcv.config(width=cols * bw, height=rows * bh)
         self.bcv.delete("all")
         for y, row in enumerate(b["pixels"]):
             for x, v in enumerate(row):
-                self.bcv.create_rectangle(x * self.BW, y * self.BH, (x + 1) * self.BW,
-                                          (y + 1) * self.BH, fill=hexrgb(pal[int(v)]),
+                self.bcv.create_rectangle(x * bw, y * bh, (x + 1) * bw,
+                                          (y + 1) * bh, fill=hexrgb(pal[int(v)]),
                                           outline="#303030" if v == "0" else "")
-        im = Image.new("RGB", (48, 96 + ld.BG_H))       # 3 panels wide, 6 tall, one more
+        if rows > ld.BG_H:                              # the characters' edges
+            self.bcv.create_line(ld.BG_W * bw, 0, ld.BG_W * bw, rows * bh, fill="#ff8000")
+            self.bcv.create_line(0, ld.BG_H * bh, cols * bw, ld.BG_H * bh, fill="#ff8000")
+        im = Image.new("RGB", (48, 96 + rows))          # 3 panels wide, 6 tall, one more
         px = im.load()
         for y in range(im.height):
             for x in range(24):
-                px[x * 2, y] = px[x * 2 + 1, y] = pal[int(b["pixels"][y % ld.BG_H][x % ld.BG_W])]
+                px[x * 2, y] = px[x * 2 + 1, y] = pal[int(b["pixels"][y % rows][x % cols])]
         self.bsrc = im
+        self.brows = rows
 
     def banimate(self):
         """the backdrop moving at its speed, a map line at 128 (2 frames each tick)"""
@@ -431,10 +600,11 @@ class TilesTab(ttk.Frame):
             if not hasattr(self, "bsrc"):
                 self.draw_back()
             b = self.back()
-            self.bphase = (self.bphase + 2 * b["speed"] / 256) % ld.BG_H
+            rows = getattr(self, "brows", ld.BG_H)
+            self.bphase = (self.bphase + 2 * b["speed"] / 256) % rows
             self.mphase = (self.mphase + 1) % 96
             off = int(self.bphase)
-            im = self.bsrc.crop((0, ld.BG_H - off, 48, ld.BG_H + 96 - off)).resize((96, 192))
+            im = self.bsrc.crop((0, rows - off, 48, rows + 96 - off)).resize((96, 192))
             self.bimg = ImageTk.PhotoImage(im)
             self.banim.delete("all")
             self.banim.create_image(0, 0, image=self.bimg, anchor="nw")
@@ -461,6 +631,9 @@ class TilesTab(ttk.Frame):
         self.lb.selection_clear(0, "end")
         self.lb.selection_set(self.sel)
         self.lb.see(self.sel)
+        self.sync_stars()
+        self.sync_patterns()
+        self.draw_back()
         self.refresh()
 
     def on_select(self, e):
@@ -1076,6 +1249,12 @@ class SectionsTab(ttk.Frame):
         ttk.Label(pf, text="colore:").pack(side="left")
         ttk.Radiobutton(pf, text="chiaro", variable=self.pol, value="LIGHT").pack(side="left")
         ttk.Radiobutton(pf, text="scuro", variable=self.pol, value="DARK").pack(side="left")
+        bf = ttk.Frame(left)
+        bf.pack(fill="x", pady=(4, 0))
+        ttk.Label(bf, text="sfondo:").pack(side="left")
+        self.pat_cb = ttk.Combobox(bf, state="readonly", width=14)
+        self.pat_cb.pack(side="left", padx=4)
+        self.pat_cb.bind("<<ComboboxSelected>>", self.set_pattern)
         ttk.Label(left, text="Riga selezionata").pack(anchor="w", pady=(8, 0))
         for txt, cmd in (("Inserisci sopra", lambda: self.insert(0)),
                          ("Inserisci sotto", lambda: self.insert(1)),
@@ -1142,6 +1321,18 @@ class SectionsTab(ttk.Frame):
     def refresh(self):
         self.draw_map()
         self.draw_palette()
+        s = self.section()
+        self.pat_cb.config(values=[b["name"] for b in ld.patterns(self.ed.project)])
+        self.pat_cb.set(ld.section_pattern(self.ed.project, s)["name"] if s else "")
+
+    def set_pattern(self, e=None):
+        s = self.section()
+        name = self.pat_cb.get()
+        if not s or ld.section_pattern(self.ed.project, s)["name"] == name:
+            return
+        self.ed.push_undo()
+        s["pattern"] = name
+        self.ed.changed(tiles=True)
 
     def draw_map(self):
         self.cv.delete("all")

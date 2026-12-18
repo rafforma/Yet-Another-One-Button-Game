@@ -1,17 +1,4 @@
 {
- "backdrop": {
-  "pixels": [
-   "2000",
-   "1000",
-   "0000",
-   "0000",
-   "0000",
-   "0000",
-   "0000",
-   "0000"
-  ],
-  "speed": 64
- },
  "levels": [
   {
    "events": [
@@ -548,47 +535,23 @@
    "name": "tower",
    "rows": [
     [
-     "empty",
      "cap_top_l",
+     "cap_top_l_2",
      "cap_top_l_2",
      "cap_top_l_2",
      "cap_top_l_2",
      "cap_top_r"
     ],
     [
-     "empty",
      "plat_panel",
      "plat_panel",
      "plat_panel",
      "plat_panel",
-     "plat_panel"
+     "plat_panel",
+     "plat_mix"
     ],
     [
-     "empty",
      "plat_panel",
-     "empty",
-     "plat_panel",
-     "plat_panel",
-     "plat_panel"
-    ],
-    [
-     "empty",
-     "plat_panel",
-     "plat_panel",
-     "plat_panel",
-     "empty",
-     "plat_panel"
-    ],
-    [
-     "empty",
-     "plat_panel",
-     "plat_panel",
-     "plat_panel",
-     "plat_panel",
-     "plat_panel"
-    ],
-    [
-     "empty",
      "plat_panel",
      "empty",
      "plat_panel",
@@ -596,7 +559,15 @@
      "plat_panel"
     ],
     [
+     "plat_panel",
+     "plat_panel",
+     "plat_mix",
+     "plat_panel",
      "empty",
+     "plat_panel"
+    ],
+    [
+     "plat_panel",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -604,15 +575,31 @@
      "plat_panel"
     ],
     [
+     "plat_mix",
+     "plat_panel",
      "empty",
      "plat_panel",
+     "plat_mix",
+     "plat_panel"
+    ],
+    [
+     "plat_panel",
+     "plat_panel",
+     "plat_panel",
+     "plat_panel",
+     "plat_panel",
+     "plat_panel"
+    ],
+    [
+     "plat_panel",
+     "plat_mix",
      "plat_panel",
      "plat_panel",
      "empty",
      "plat_panel"
     ],
     [
-     "empty",
+     "plat_panel",
      "plat_panel",
      "plat_panel",
      "plat_panel",
@@ -620,14 +607,15 @@
      "plat_panel"
     ],
     [
-     "empty",
      "cap_bot_l",
+     "cap_bot_l_2",
      "cap_bot_l_2",
      "cap_bot_l_2",
      "cap_bot_l_2",
      "cap_bot_r"
     ]
-   ]
+   ],
+   "pattern": "pattern1"
   },
   {
    "name": "tower_2",
@@ -2109,5 +2097,44 @@
    ]
   }
  ],
- "version": 1
+ "version": 1,
+ "stars": {
+  "on": true,
+  "n": 12,
+  "speeds": [
+   32,
+   64,
+   112
+  ]
+ },
+ "patterns": [
+  {
+   "name": "base",
+   "pixels": [
+    "0000",
+    "0000",
+    "0000",
+    "0000",
+    "0000",
+    "0000",
+    "0000",
+    "0000"
+   ],
+   "speed": 64
+  },
+  {
+   "name": "pattern1",
+   "pixels": [
+    "0220",
+    "2002",
+    "2002",
+    "2002",
+    "2222",
+    "2002",
+    "2002",
+    "0220"
+   ],
+   "speed": 64
+  }
+ ]
 }

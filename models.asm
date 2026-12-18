@@ -88,6 +88,7 @@ game_sprite_anim_spawn:
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)    // HUD SCORE
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)    // HUD LEVEL
 	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0,     1, cb_none,  C_SPR)    // CORE (big ships)
+	modelDef(TYPE_ENEMY,  BF0,       BF0,         1, cb_none,  C_SPR)    // BOSS (sprite bosses: boss.asm)
 
 game_sprite_anim_die:
 	modelDef(TYPE_PLAYER, F_SHIP0,   F_SHIP0,     1, cb_none,  C_SPR)
@@ -105,6 +106,7 @@ game_sprite_anim_die:
 	modelDef(TYPE_HUD,    F_HUD_L,   F_HUD_L,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
+	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_none,  C_SPR)
 	modelDef(TYPE_ENEMY,  F_EXPL0,   F_EXPL4+1,   4, cb_none,  C_SPR)
 
 game_sprite_anim_walk:
@@ -124,12 +126,13 @@ game_sprite_anim_walk:
 	modelDef(TYPE_HUD,    F_HUD_R,   F_HUD_R,     1, cb_none,  C_HUD)
 	modelDef(TYPE_HUD,    F_HUD_C,   F_HUD_C,     1, cb_none,  C_HUD)
 	modelDef(TYPE_ENEMY,  F_CORE0,   F_CORE0+2,   8, cb_none,  C_SPR)    // CORE
+	modelDef(TYPE_ENEMY,  BF0,       BF0,         1, cb_none,  C_SPR)    // BOSS
 
-//                PLY SKL POW HRT BAT BTL EYE BOS SWL SWR TUR PDN HUD HUD HUD COR
-model_hp:       // (turrets and cores: hp from the ship's part table)
-	.byte          0,  1,  0,  0,  1,  3,  2,  1,  2,  2,  1,  0,  0,  0,  0,  1
+//                PLY SKL POW HRT BAT BTL EYE BOS SWL SWR TUR PDN HUD HUD HUD COR BSP
+model_hp:       // (turrets and cores: hp from the ship's part table; boss: its parts)
+	.byte          0,  1,  0,  0,  1,  3,  2,  1,  2,  2,  1,  0,  0,  0,  0,  1,  1
 model_points:   // BCD
-	.byte          0,  1,  0,  0,  2,  3,  3,  0,  4,  4,$10,  0,  0,  0,  0,$30
+	.byte          0,  1,  0,  0,  2,  3,  3,  0,  4,  4,$10,  0,  0,  0,  0,$30,  0
 
 /*
 	CALLBACKS
@@ -770,6 +773,11 @@ add_score: {
 	A bullet hit enemy X. Keeps X.
 */
 enemy_damage: {
+	lda sprite_model_id,x           // a sprite boss: its part takes it
+	cmp #MODEL_BOSS
+	bne !+
+	jmp boss_damage
+!:
 	lda dmg                         // other polarity: double damage
 	sta ed_dmg
 	lda sprite_pol,x
@@ -867,6 +875,8 @@ next:
 	bne skip
 	lda sprite_model_id,x
 	cmp #MODEL_BOSS_TL
+	beq skip
+	cmp #MODEL_BOSS                 // the sprite boss stays
 	beq skip
 	cmp #MODEL_TURRET               // the big ships' parts stay
 	beq skip
@@ -1245,8 +1255,14 @@ spawn:
 	jsr scroll_start
 	jmp advance
 !:
-	cmp #MODEL_BOSS_TL              // (the character boss is gone: the
-	bne normal                      // sprite bosses will come here)
+	cmp #MODEL_BOSS_TL              // the sprite boss (x byte: its kind)
+	bne normal
+	iny
+	lda ($04),y
+	jsr boss_start
+	bcc !+
+	jmp leave                       // not yet: too many sprites around
+!:
 	jmp advance
 normal:
 	ldy ff_on                       // fast forward (test): no enemies

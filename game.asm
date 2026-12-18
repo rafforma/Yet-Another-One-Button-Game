@@ -55,6 +55,7 @@ BasicUpstart2(main)
 .var MODEL_SWOOP_R=9                // and its mirror from the right
 .var MODEL_TURRET=10                // turret and core sprites (on the map, later)
 .var MODEL_CORE=15
+.var MODEL_BOSS=16                // a sprite of a sprite boss (boss.asm)
 .var MODEL_SECTION0=24            // timeline markers: 24 + map section
 .var MODEL_PDOWN=11
 .var MODEL_HUD_L=12
@@ -122,13 +123,9 @@ rep:
 	sta bank+$100,y
 	sta bank+$200,y
 	sta bank+$300,y
-	sta backdrop,y
 	sta bank+$400+$100,y
-	sta backdrop+$100,y
 	sta bank+$400+$200,y
-	sta backdrop+$200,y
 	sta bank+$400+$300,y	
-	sta backdrop+$300,y
 	iny
 	bne rep
 	rts
@@ -192,6 +189,8 @@ sprupdateflag:
 #import "scroll.asm"
 #import "turrets.asm"
 #import "hof.asm"
+#import "stars.asm"
+#import "boss.asm"
 
 vblank: {
 
@@ -360,7 +359,9 @@ irq1: {
 		
 		
 	lda sprupdateflag               //New sprites?
-	beq irq1_nonewsprites
+	bne !+
+	jmp hw_draw_sprite.redraw       // late main loop: the last frame's again
+!:
 	
 	inc pressed_time
 	
@@ -386,6 +387,13 @@ irq1_d015value:
 	//lda #swid
 	lda sprite_w_image_id,x
 ptr:	sta $87F8+hwid                  // (scr_flip: the screen shown)
+	cmp #BF0                        // the bosses' frames: multicolour
+	lda $d01c
+	bcc hi
+	ora #(1<<hwid)
+	bcs mc
+hi:	and #($ff^(1<<hwid))
+mc:	sta $d01c
 	lda sprite_w_color,x
 	sta $d027+hwid
 }
@@ -418,14 +426,6 @@ main: {
 	lda #$13
 	sta $d011
 	
-	ldy #0
-copysprite:
-	.for (var pg=0;pg<8;pg++) {
-		lda sprites+pg*$100,y
-		sta bank+$800+pg*$100,y
-	}
-	iny 	
-	bne copysprite
 	
 	lda #0
 	sta $D027
@@ -485,6 +485,8 @@ flashdone:
 	jsr draw_power
 	jsr scroll_sync                 // playfield: the move in the lower border
 	jsr pf_copy_step                // the hidden screen, a few rows a frame
+	jsr stars_update                // the starfield
+	jsr boss_update                 // the sprite boss (its sprites for the next frame)
 	
 .if (flagpause) {
 	lda pause
@@ -1017,6 +1019,7 @@ hw_draw_sprite:{
 	lda sprite_out_color+i
 	sta sprite_w_color+i
 }
+redraw:                                 // (irq1: no new frame yet, the last one again)
 	lda #0
 	sta $d001
 	sta $d003
@@ -1029,8 +1032,9 @@ hw_draw_sprite:{
 	lda #0                          // hires sprites
 	sta $d01c
 	
-	lda #7
-	sta $D025
+	lda #MC_DARK                    // multicolour sprites (the bosses): the
+	sta $D025                       // tiles' dark and light
+	lda #MC_LIGHT
 	sta $D026
 	
 	lda #$00
@@ -1206,7 +1210,7 @@ imposta_sprite_8_16_no:
 }
 	
 sp8:
-	drawsprite(0,8)
+ds8:	drawsprite(0,8)
 		
 	check_hw_rf(8,rast_flag_1,sp8)	
 	jmp normal2round
@@ -1216,49 +1220,49 @@ sp9:
 	jmp leave	
 	check_hw_rf(9,rast_flag_1,sp9)	
 	jmp normal2round
-	drawsprite(1,9)	
+ds9:	drawsprite(1,9)	
 	
 sp10:	
 	check_hw_sp(11)	
 	jmp leave
 	check_hw_rf(10,rast_flag_1,sp10)
 	jmp normal2round	
-	drawsprite(2,10)	
+ds10:	drawsprite(2,10)	
 	
 sp11:	
 	check_hw_sp(12)	
 	jmp leave
 	check_hw_rf(11,rast_flag_1,sp11)
 	jmp normal2round
-	drawsprite(3,11)
+ds11:	drawsprite(3,11)
 
 sp12:	
 	check_hw_sp(13)	
 	jmp leave
 	check_hw_rf(12,rast_flag_1,sp12)
 	jmp normal2round
-	drawsprite(4,12)
+ds12:	drawsprite(4,12)
 	
 sp13:		
 	check_hw_sp(14)	
 	jmp leave
 	check_hw_rf(13,rast_flag_1,sp13)
 	jmp normal2round
-	drawsprite(5,13)
+ds13:	drawsprite(5,13)
 	
 sp14:		
 	check_hw_sp(15)	
 	jmp leave
 	check_hw_rf(14,rast_flag_1,sp14)
 	jmp normal2round	
-	drawsprite(6,14)
+ds14:	drawsprite(6,14)
 	
 sp15:		
 	check_hw_sp(16)	
 	jmp leave
 	//check_hw_rf(15,rast_flag_1)
 	//jmp normal2round	
-	drawsprite(7,15)	
+ds15:	drawsprite(7,15)	
 	
 .if (showRasterTime){
 	//lda #0
@@ -2396,8 +2400,7 @@ nspawn:
 	.word 0
 charset:
 	//.import binary "tileset.bin"
-sprites:
-	.import binary "sprites_hires.bin"	// built by tools/make_sprites.py
+#import "scroll_col2.asm"                // (the colour shift's second half)
 *=* "DATA" virtual
 
 bullet_num:
@@ -2405,12 +2408,19 @@ bullet_num:
 bullet_list:
 	.fill 20,0	
 	
+.assert "the main code under the second screen", * <= SCREEN2, true
 cachebuff:	
 
 *=cachebuff+64  virtual
 backdrop:
 
 *=backdrop+1025 virtual
+
+.pc = bank+$800 "Sprites"
+	.import binary "sprites_hires.bin"	// built by tools/make_sprites.py
+.pc = BOSS_SPR "Boss sprites"
+	.import binary "boss_sprites.bin"	// built by tools/make_boss.py
+.assert "boss sprites under TILE_MC", * <= TILE_MC, true
 
 .pc = $9000 "Level data"               // what level_load copies (CPU only: the
 #import "level_far.asm"                 // VIC sees the character ROM here)

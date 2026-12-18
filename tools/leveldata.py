@@ -59,7 +59,7 @@ PROJECT = os.path.join(ROOT, "levels", "project.json")
 
 # characters free for tiles: $b0-$d7 software sprites, $d8-: bullets, stars
 FREE_RANGE = range(0x40, 0xb0)
-FREE = [c for c in FREE_RANGE if c != 0xa0]
+FREE = [c for c in FREE_RANGE if c != 0xa0 and not 0xad <= c <= 0xaf]   # ($ad-$af: CH_STARH)
 TW, TH = 16, 32                         # a super tile in fat pixels
 SEC_W = 6                               # game.asm PF_TILES: super tiles across a section
 PF_COLS = SEC_W * 4                     # playfield columns
@@ -172,6 +172,15 @@ def load(path=PROJECT):
 
 
 def migrate(project):
+    """the one backdrop: the first pattern of the library"""
+    if "patterns" not in project:
+        b = dict(DEFAULT_BACKDROP)
+        b.update(project.pop("backdrop", {}))
+        project["patterns"] = [dict(name="base", pixels=b["pixels"], speed=b["speed"])]
+    return migrate_width(project)
+
+
+def migrate_width(project):
     """a project of a narrower playfield (pf_tiles 4: none written; 5):
     for every super tile it lacks, sections get an empty one on the left
     (the playfield grew to the left), their turrets move with them, the
@@ -230,16 +239,30 @@ def blank_pixels():
     return ["0" * TW for _ in range(TH)]
 
 
-def tile_cells(pixels, holes=None):
+def tile_cells(pixels, holes=None, var=False):
     """the 16 characters of a super tile, row by row (cell_key: 8 bytes of
-    data, 8 of holes)"""
-    return [cell_key(pixels, cy, cx, holes) for cy in range(4) for cx in range(4)]
+    data, 8 of holes; var: then the quarter of a 16 x 16 pattern its holes
+    show, (row & 1) * 2 + (column & 1): the same drawing in two places is
+    two characters)"""
+    out = []
+    for cy in range(4):
+        for cx in range(4):
+            k = cell_key(pixels, cy, cx, holes)
+            if var and k != HOLE_KEY and any(k[8:16]):
+                k = k + bytes([(cy & 1) * 2 + (cx & 1)])
+            out.append(k)
+    return out
 
 
-def tile_keys(tile):
+def tile_keys(tile, var=False):
     if tile["name"] == "empty":                 # the space between sections
         return [EMPTY_KEY] * 16
-    return tile_cells(tile["pixels"], tile.get("holes"))
+    return tile_cells(tile["pixels"], tile.get("holes"), var)
+
+
+def big_patterns(project):
+    """has the project patterns of 16 x 16 (2 x 2 characters)"""
+    return any(len(b["pixels"]) == 2 * BG_H for b in patterns(project))
 
 
 def turret_chars(project):
@@ -270,10 +293,68 @@ DEFAULT_BACKDROP = {"pixels": [         # dashes, light on top: lit on the left
     "0000"], "speed": 64}
 
 
-def backdrop(project):
-    b = dict(DEFAULT_BACKDROP)
-    b.update(project.get("backdrop", {}))
-    return b
+DEFAULT_STARS = {"on": False, "n": 12, "speeds": [32, 64, 112]}
+
+
+def stars(project):
+    """the starfield (stars.asm): on, stars per layer, the 3 layers' speeds
+    (256ths of a pixel a frame: far, middle, near)"""
+    s = dict(DEFAULT_STARS)
+    s.update(project.get("stars", {}))
+    return s
+
+
+def patterns(project):
+    """the library of backdrops ("scrolling tiles"): [{name, pixels, speed}].
+    The empty cells show the first; the holes of the tiles (their
+    transparency layer) the one of their section (its "pattern", else the
+    first)"""
+    return project.get("patterns") or [dict(DEFAULT_BACKDROP, name="base")]
+
+
+def backdrop(project, name=None):
+    """the pattern called name (none, or not there: the first)"""
+    pats = patterns(project)
+    for b in pats:
+        if b["name"] == name:
+            return b
+    return pats[0]
+
+
+def section_pattern(project, section):
+    return backdrop(project, section.get("pattern"))
+
+
+def own_pattern(project, section):
+    """does the section show a pattern of its own (not the first): then its
+    empty tiles are holes, the pattern shows there too"""
+    return section_pattern(project, section)["name"] != patterns(project)[0]["name"]
+
+
+def pattern_bytes(pixels):
+    """the character's 8 bytes"""
+    return [sum(int(v) << (6 - 2 * i) for i, v in enumerate(r[:4])) for r in pixels]
+
+
+def pat16(pixels):
+    """a pattern as 16 rows of 8 fat pixels (2 x 2 characters): 8 x 8 repeated"""
+    if len(pixels) == BG_H:
+        return [r * 2 for r in pixels] * 2
+    return list(pixels)
+
+
+def pattern_quarters(pixels):
+    """32 bytes: the left characters' 16 rows, then the right ones'"""
+    p = pat16(pixels)
+    return pattern_bytes([r[:4] for r in p]) + pattern_bytes([r[4:] for r in p])
+
+
+def quarter_byte(pixels, v, j, k):
+    """row j of quarter v ((row & 1) * 2 + (column & 1)) at phase k (0-15)"""
+    p = pat16(pixels)
+    r = p[(8 * (v >> 1) + j - k) % 16]
+    c = (v & 1) * 4
+    return pattern_bytes([r[c:c + 4]])[0]
 
 
 def backdrop_copies(pixels):
@@ -298,10 +379,10 @@ def hole_pixels(pixels):
 def backdrop_union(project):
     """the pixels any phase of the backdrop may light (a byte mask)"""
     m = 0
-    for r in backdrop(project)["pixels"]:
+    for r in (r for b in patterns(project) for r in b["pixels"]):
         for i, v in enumerate(r):
             if v != "0":
-                m |= 3 << (6 - 2 * i)
+                m |= 3 << (6 - 2 * (i % 4))
     return m
 
 
@@ -310,17 +391,20 @@ MERGE_CYCLES = 1100                      # the most bg_merge may take in a frame
                                         # 1010 measured: line 53 (24 rows: the screen shows from 55)
 
 
-def merge_plan(chars, pixels):
+def merge_plan(chars, pixels, union=None):
     """what bg_gen (chars.asm) makes for these characters: (bytes of code,
     the most cycles bg_merge takes in a frame). Row by row: for every byte
     with a hole where the backdrop may light, lda backdrop row / and #mask /
     tax when the mask changes, then stx (a byte all holes) or txa / ora #byte
-    / sta; rts. A row runs only when its backdrop row changes."""
-    union = 0
-    for r in pixels:
-        for i, v in enumerate(r):
-            if v != "0":
-                union |= 3 << (6 - 2 * i)
+    / sta; rts. A row runs only when its backdrop row changes. union: the
+    pixels every pattern may light (BG_UNION), else this one's."""
+    if union is None:
+        union = 0
+        for r in pixels:
+            for i, v in enumerate(r):
+                if v != "0":
+                    union |= 3 << (6 - 2 * (i % 4))
+    big = any(len(d) > 16 for _, d in chars)    # BG_BIG: 4 quarters a row to check
     size, cost = 0, []
     for j in range(8):
         last, sz, cy = None, 1, 6 + 6 + 5 + 30
@@ -328,19 +412,21 @@ def merge_plan(chars, pixels):
             m = d[8 + j] & union
             if not m:
                 continue
-            if m != last:
-                last, sz, cy = m, sz + 6, cy + 8
+            q = (m, d[16] if len(d) > 16 else 0)
+            if q != last:
+                last, sz, cy = q, sz + 6, cy + 8
             sz, cy = (sz + 3, cy + 4) if d[j] == 0 else (sz + 6, cy + 8)
         size += sz
         cost.append(cy)
 
-    def row(k, j):                              # backdrop row j at phase k, masked
-        return sum(int(v) << (6 - 2 * i) for i, v in enumerate(pixels[(j - k) % 8])) & union
-    worst = max(sum(cost[j] for j in range(8) if row(k, j) != row(k + 1, j)) for k in range(8))
-    return size, worst + 8 * 15
+    def row(k, j):                              # row j of the 4 quarters at phase k, masked
+        return tuple(quarter_byte(pixels, v, j, k) & union for v in range(4))
+    worst = max(sum(cost[j] for j in range(8) if row(k, j) != row((k + 1) % 16, j))
+                for k in range(16))
+    return size, worst + 8 * (15 + (52 if big else 0))
 
 
-def pack_chars(tiles, extra=()):
+def pack_chars(tiles, extra=(), var=False):
     """(chars [(code, data)], codes of every tile, codes dict) or ValueError"""
     codes = {EMPTY_KEY: CH_BG, HOLE_KEY: CH_BGH}
     chars, st = [], []
@@ -360,7 +446,7 @@ def pack_chars(tiles, extra=()):
             fresh(data, data)
         return codes[data]
     for t in tiles:
-        st.append([code(d) for d in tile_keys(t)])
+        st.append([code(d) for d in tile_keys(t, var)])
     for d in extra:
         if isinstance(d, tuple):                # a code of its own
             fresh(d[0], d[1])
@@ -374,8 +460,9 @@ def pack_chars(tiles, extra=()):
 def count_chars(tiles, project=None):
     seen = {EMPTY_KEY, HOLE_KEY}
     own = 0
+    var = bool(project) and big_patterns(project)
     for t in tiles:
-        seen.update(tile_keys(t))
+        seen.update(tile_keys(t, var))
     if project:
         for d in turret_chars(project):
             if isinstance(d, tuple):
@@ -415,10 +502,25 @@ def check(project):
         errs.append("the first tile must be 'empty' and blank (the space between sections)")
     if len(set(names)) != len(names):
         errs.append("two tiles with the same name")
-    b = backdrop(project)
-    if len(b["pixels"]) != BG_H or any(len(r) != BG_W or set(r) - set("0123") for r in b["pixels"]) \
-            or not 0 <= int(b["speed"]) <= 255:
-        errs.append(f"backdrop: {BG_H} rows of {BG_W} digits 0-3, speed 0-255")
+    pats = patterns(project)
+    pnames = [b["name"] for b in pats]
+    if len(set(pnames)) != len(pnames) or len(pats) > 8:
+        errs.append("patterns: names all different, 8 at most")
+    if len(pats[0]["pixels"]) != BG_H:
+        errs.append(f"pattern {pats[0]['name']}: the first (the empty cells') is 8 x 8")
+    for sec in project["sections"]:
+        if sec.get("pattern") and sec["pattern"] not in pnames:
+            errs.append(f"section {sec['name']}: no pattern {sec['pattern']}")
+    for b in pats:
+        h = len(b["pixels"])
+        if h not in (BG_H, 2 * BG_H) or any(len(r) != BG_W * h // BG_H or set(r) - set("0123")
+                                            for r in b["pixels"]) \
+                or not 0 <= int(b["speed"]) <= 255:
+            errs.append(f"pattern {b['name']}: 8 x 8 or 16 x 16 pixels (digits 0-3), speed 0-255")
+    st = stars(project)
+    if not 1 <= int(st["n"]) <= 16 or len(st["speeds"]) != 3 or \
+            any(not 0 <= int(v) <= 255 for v in st["speeds"]):
+        errs.append("stars: 1 to 16 a layer, 3 speeds 0-255")
     supers, sec_rows = super_tiles(project)
     for n, lv0 in enumerate(project["levels"], 1):
       for tag, lv in builds(lv0):
@@ -515,7 +617,7 @@ def event_asm(ev):
     if k == "p_swoop":
         return f"p_swoop(L, {t}, {p['side']}, {p['n']}, {p['dt']}, {p['pol']})"
     if k == "boss":
-        return f"w_boss(L, {t})"
+        return f"w_boss(L, {t}, {p.get('kind', 0)})"
     raise ValueError(k)
 
 
@@ -544,11 +646,14 @@ def super_tiles(project):
     sec_rows = []
     for s in project["sections"]:
         stamps = section_stamps(project, s)
+        own = own_pattern(project, s)
         rows = []
         for y, r in enumerate(s["rows"]):
             row = []
             for x, n in enumerate(r):
                 cells = stamps.get((y, x))
+                if own and n == "empty":        # its pattern: the empty tile all holes
+                    cells = dict({k: HOLE_KEY for k in range(16)}, **(cells or {}))
                 if not cells:
                     row.append(idx[n])
                     continue
@@ -580,7 +685,7 @@ def level_charset(project, level, supers, sec_rows):
     ttypes = [t for t in project.get("turrets", []) if t["name"] in tnames]
     base_names = list(dict.fromkeys(supers[i][0] for i in sts))
     chars, st, codes = pack_chars([tiles[n] for n in base_names],
-                                  turret_chars({"turrets": ttypes}))
+                                  turret_chars({"turrets": ttypes}), big_patterns(project))
     base = dict(zip(base_names, st))
     out = {}
     for i in sts:
@@ -605,12 +710,13 @@ def char_counts(project):
 def merge_counts(project):
     """for every level: merge_plan (None: no charset)"""
     supers, sec_rows = super_tiles(project)
-    px = backdrop(project)["pixels"]
+    union = backdrop_union(project)
+    pxs = [b["pixels"] for b in patterns(project)]
     out = []
     for lv in project["levels"]:
         try:
-            plans = [merge_plan(level_charset(project, b, supers, sec_rows)[0], px)
-                     for _, b in builds(lv)]
+            plans = [merge_plan(level_charset(project, b, supers, sec_rows)[0], px, union)
+                     for _, b in builds(lv) for px in pxs]
             out.append((max(p[0] for p in plans), max(p[1] for p in plans)))
         except ValueError:
             out.append(None)
@@ -630,6 +736,7 @@ def tiles_asm(project):
     out = ["// generated by tools/leveldata.py from levels/project.json: do not edit",
            f".var SUPER_TILES = {len(supers)}",
            ".var BG_MASKS = $bc00      // the holes of the level's characters, 8 bytes a code",
+           ".var BG_VAR = $bf80        // the quarter of a 16 x 16 pattern each code shows",
            "                           // from $40 (level_load; bg_gen in chars.asm)",
            "st_chars:       // 16 codes per super tile, row by row (the level's: level_load)",
            f"\t.fill SUPER_TILES*16, $20"]
@@ -662,13 +769,15 @@ def tiles_asm(project):
             chars, st, codes = level_charset(project, lv, supers, sec_rows)
         except ValueError as e:
             raise ValueError(f"level {n}" + (" (short)" if tag else "") + f": {e}")
-        cs, holes = bytearray(), bytearray()
+        cs, holes, qv = bytearray(), bytearray(), bytearray()
         for code, data in chars:                # codes from $40 up, $a0 kept
             while 0x40 + len(cs) // 8 < code:
                 cs += bytes([0xff] * 8)         # (only $a0: the reversed space)
                 holes += bytes(8)
+                qv.append(0)
             cs += data[:8]
-            holes += data[8:]
+            holes += data[8:16]
+            qv.append(data[16] if len(data) > 16 else 0)
         ncodes = len(cs) // 8
         wreck = bytearray()
         for t in types:
@@ -680,7 +789,10 @@ def tiles_asm(project):
                 for k in range(4):
                     info[codes[("block", t["name"], k)] - FREE_RANGE[0]] = i * 4 + k
         recs = []
+        if not any(qv):
+            qv = bytearray()
         for data, dst in ((bytes(cs), "bank+$2000+$40*8"), (bytes(holes), "BG_MASKS"),
+                          (bytes(qv), "BG_VAR"),
                           (bytes(wreck), "tt_wreck"), (bytes(info), "bk_info")):
             if data:
                 recs.append((data, dst))
@@ -730,14 +842,34 @@ def tiles_asm(project):
     far = ["// generated by tools/leveldata.py: level data that level_load copies,",
            f"// imported at $9000 by game.asm ({used} bytes)"] + far
 
-    b = backdrop(project)
-    out.append(f".var BG_SPEED = {int(b['speed'])}      // backdrop: 256ths of a pixel a frame")
-    out.append(f".var BG_UNION = ${backdrop_union(project):02x}      // the pixels it may light")
-    out.append("bg_copies:      // byte j of the 4 characters: its 16 copies (shifted down 0..15)")
-    out += ["\t.byte " + ",".join(f"${v:02x}" for v in col) for col in backdrop_copies(b["pixels"])]
-    out.append("bg_hcopies:     // row j of the character as the holes show it (hole_pixels)")
-    out += ["\t.byte " + ",".join(f"${v:02x}" for v in col)
-            for col in backdrop_copies(hole_pixels(b["pixels"]))[:8]]
+    pats = patterns(project)
+    out.append(f".var BG_UNION = ${backdrop_union(project):02x}      // the pixels the patterns may light")
+    out.append(f".var PATTERNS = {len(pats)}")
+    out.append(f".var BG_BIG = {1 if big_patterns(project) else 0}      // 16 x 16 patterns: quarters (BG_VAR)")
+    out.append("pat_p0:         // the first pattern: the empty cells' (8 x 8)")
+    out.append("\t.byte " + ",".join(f"${v:02x}" for v in pattern_bytes(pats[0]["pixels"])))
+    out.append("pat_b0:         // the same as the holes would show it (the bullets over it)")
+    out.append("\t.byte " + ",".join(f"${v:02x}" for v in pattern_bytes(hole_pixels(pats[0]["pixels"]))))
+    out.append("pat_h:          // every pattern as the holes show it (hole_pixels): its left")
+    out.append("                // characters' 16 rows, the right ones' (8 x 8: repeated)")
+    for b in pats:
+        q = pattern_quarters(hole_pixels(b["pixels"]))
+        out += ["\t.byte " + ",".join(f"${v:02x}" for v in q[i:i + 16]) for i in (0, 16)]
+    def uni(b):
+        hp = hole_pixels(b["pixels"])
+        return all(len({quarter_byte(hp, v, j, 0) for v in range(4)}) == 1 for j in range(8))
+    out.append("pat_uni:\t.byte " + ",".join(str(int(uni(b))) for b in pats) +
+               "   // its 4 quarters the same (stars in the holes)")
+    out.append("pat_spd:\t.byte " + ",".join(str(int(b["speed"])) for b in pats) +
+               "   // 256ths of a pixel a frame")
+    pidx = {b["name"]: i for i, b in enumerate(pats)}
+    out.append("section_pat:\t.byte " + ",".join(str(pidx.get(sec.get("pattern"), 0))
+                                                 for sec in project["sections"]) +
+               "   // the pattern of every section")
+    st = stars(project)
+    out.append(f".var STARS = {1 if st['on'] else 0}      // the starfield (stars.asm)")
+    out.append(f".var STAR_N = {int(st['n'])}")
+    out.append(".var STAR_SPEEDS = List().add(" + ", ".join(str(int(v)) for v in st["speeds"]) + ")")
     return ("\n".join(out) + "\n", "\n".join(far) + "\n",
             max([c for _, c in char_counts(project) if c] or [0]))
 
@@ -901,14 +1033,20 @@ def render_section(project, section, theme, scale=1):
     im = Image.new("RGB", (SEC_W * 32, 32 * max(1, len(rows))))
     for y, r in enumerate(rows):
         for x, n in enumerate(r):
-            im.paste(render_tile(tiles[n], theme, back=backdrop(project)["pixels"]),
+            if n == "empty" and own_pattern(project, section):     # holes: hole_pixels
+                back = hole_pixels(section_pattern(project, section)["pixels"])
+            elif n == "empty":
+                back = backdrop(project)["pixels"]
+            else:
+                back = section_pattern(project, section)["pixels"]
+            im.paste(render_tile(tiles[n], theme, back=back),
                      (x * 32, y * 32))
     for tu in section.get("turrets", []):
         tt = types.get(tu["type"])
         if tt and tt["kind"] in CHAR_KINDS and tu["row"] // 4 < len(rows):
             base = tiles[rows[tu["row"] // 4][min(SEC_W - 1, tu["col"] // 4)]]
             im.paste(render_turret(tt["intact"], theme, base["colour"],
-                                   back=backdrop(project)["pixels"]),
+                                   back=section_pattern(project, section)["pixels"]),
                      (tu["col"] * 8, tu["row"] * 8))
     if scale != 1:
         im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)

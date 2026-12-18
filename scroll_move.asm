@@ -50,7 +50,7 @@ cp_end:
 	!:
 	}
 }
-.var COL_SPLIT = 22                     // rows 0..COL_SPLIT at $c000
+// COL_SPLIT (scroll_col2.asm): rows 0..COL_SPLIT at $c000
 .pc = $c000 "Scroll colours (1)"
 shift_colours: {
 	colRow(0, nr_col, 4, ct0, false)
@@ -60,22 +60,15 @@ shift_colours: {
 	jmp shift_colours2
 }
 .assert "scroll colours (1) under the I/O", * <= $d000, true
-.pc = cp_end "Scroll colours (2)"
-shift_colours2: {
-	.for (var r=COL_SPLIT+1;r<=24;r++) {
-		colRow(r, mod(r,2)==1 ? ct0 : ct1, 1, mod(r,2)==1 ? ct1 : ct0, r==24)
-	}
-	rts
-}
-ct0:	.fill PF_TILES, 0
-ct1:	.fill PF_TILES, 0
-.assert "scroll colours (2) under TILE_MC", * <= TILE_MC, true
+// the second half (rows COL_SPLIT+1..24) and patterns.asm: scroll_col2.asm,
+// in the main code (cp_end..: the bosses' sprites)
+.assert "the scroll copy under the boss sprites", cp_end <= BOSS_SPR, true
 
 // the bullets over the backdrop (chars.asm, BB_GLYPHS): ~1250 cycles
 .pc = MERGE_BUF+$400 "Bullets over the backdrop"
 bb_build: {
 	.for (var k=0;k<8;k++) {
-		lda CHARSET+CH_BGH*8+k
+		lda bg_bbh+k                  // the empty cells' backdrop
 		tax
 		.for (var i=0;i<BB_GLYPHS.size();i++) {
 			.var g = bulletGlyph(BB_GLYPHS.get(i), k)

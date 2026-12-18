@@ -46,8 +46,8 @@
 .macro w_row(L, t, model, lanes) {
 	.for (var i=0;i<lanes.size();i++) ev(L, t, model, lane(lanes.get(i)))
 }
-.macro w_boss(L, t) {
-	ev(L, t, MODEL_BOSS_TL, lane(PF_W/2-5))
+.macro w_boss(L, t, kind) {             // kind: the sprite boss (boss.asm; 0 the sentinel)
+	ev(L, t, MODEL_BOSS_TL, kind)
 }
 
 /*
